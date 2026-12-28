@@ -36,6 +36,7 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 - `test/speech.js`：只有人说话时，不能当成在弹琴。
 - 真页面里调音：在浏览器控制台运行 `(await import('/test/pegs.js')).start([-180, 90, -60, 140, -25, 40])`，约 50 秒后看 `window.pegs`：`over` 要是 true，`cents` 是每根弦真正还差多少，六个都该在 5 以内。离线测试漏掉过的毛病是在这里发现的。
 - 麦克风出各种问题时页面怎么说、怎么恢复：先点一下页面，再在控制台运行 `await (await import('/test/microphone.js')).microphone()`，约 13 秒。
+- iPad 的 Safari：在模拟器里打开 `/test/ipad.html?do=ways,pegs`，点一下按钮，结果写在页面下方。改过 `js/audio.js` 就要跑：Safari 有自己的规矩（例如开麦克风之前必须先声明 `play-and-record`，否则报 InvalidStateError），Chrome 里测不出来。模拟器里没有真的麦克风声音，`/test/bare.html` 可以对照。
 - `test/course.sh`：机器人在虚拟时钟上弹完全部课程和歌曲，约半分钟。
 - 浏览器打开 `/test/robots.html`：八个页面同时把课程真的走一遍，约三分钟。`?only=cake&do=tempo` 只跑一首。
 - 网址参数：`?robot` 自己弹，`?auto` 不等人，`?open=lesson:buns` 或 `?open=song:star:0.75` 直接打开，`?set=lefty,!voiceOn` 改设置，`?as=2` 不碰真正的进度，`?nosw` 不用离线缓存。

@@ -11,7 +11,7 @@ class AudioHub {
     this.level = 0; this.pitch = 0; this.clarity = 0
     this.notes = new Map(); this.voices = new Set(); this.watchers = new Set()
     this.listener = null; this.onHeard = null; this.seq = 0; this.wanted = null; this.strict = true; this.bias = null
-    this.robot = null
+    this.robot = null; this.hearing = false
     this.dead = false                         // the microphone is open, but delivers nothing at all, not even hiss
   }
   changed() { for (const w of this.watchers) w() }
@@ -31,12 +31,13 @@ class AudioHub {
       this.out.connect(down).connect(squash).connect(c.destination)
       this.warmUp()
     }
-    this.session(this.mic === 'granted')
+    this.session(this.hearing ? 'play-and-record' : 'playback')
     if (this.ctx.state !== 'running') return this.ctx.resume().catch(() => {})
     return Promise.resolve()
   }
-  /** Safari only: keep the sound on even with the ring switch off, and the speaker loud while listening. */
-  session(listening) { try { if (navigator.audioSession) navigator.audioSession.type = listening ? 'play-and-record' : 'playback' } catch { /* not supported */ } }
+  /** Safari only: keep the sound on even with the ring switch off, and the speaker loud while listening.
+   *  It has to say 'play-and-record' BEFORE the microphone is opened: after 'playback' Safari refuses it with an InvalidStateError. */
+  session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type } catch { /* not supported */ } }
 
   get running() { return this.ctx?.state === 'running' }
 
@@ -61,6 +62,7 @@ class AudioHub {
     return this.opening ??= this.open().finally(() => { this.opening = null })
   }
   async open() {
+    this.hearing = !this.robot          // from here on, so that a touch while the browser is still asking does not turn it back
     this.start()
     try {
       let source
@@ -68,8 +70,8 @@ class AudioHub {
       else {
         if (!navigator.mediaDevices?.getUserMedia) throw Error('no microphone here')
         // The clean-up made for phone calls would eat guitar notes.
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } })
-        this.session(true)
+        const ask = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } })
+        this.stream = await ask().catch(e => { if (e.name !== 'InvalidStateError') throw e; this.session('auto'); return ask() })
         for (const t of this.stream.getTracks()) t.onended = () => { this.stream = null; this.changed() }
         source = this.ctx.createMediaStreamSource(this.stream)
       }
@@ -90,11 +92,13 @@ class AudioHub {
       const mute = this.ctx.createGain(); mute.gain.value = 0          // some browsers only run what leads to the speaker
       tap.connect(mute).connect(this.ctx.destination)
       this.mic = 'granted'; this.dead = false
-      await this.ctx.resume()
+      // Sound that is not running yet starts with the next touch; it says nothing about the microphone, and Safari may never answer.
+      await Promise.race([this.ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 1000))])
     } catch (e) {
       console.warn('Microphone:', e.name, e.message)
       this.mic = 'denied'; this.why = e.name; this.words = e.message
       this.closeMic()          // half open is not open: the next try has to begin from the beginning
+      this.hearing = false; this.session('playback')
     }
     this.changed()
     return this.mic === 'granted'
