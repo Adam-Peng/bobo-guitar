@@ -139,11 +139,11 @@ export class PlaySession {
   }
   watchIdle(i) {
     this.idleTimer?.()
-    this.idleTimer = this.after(9, () => { if (this.running && this.index === i && !this.demoing) { this.idle = true; this.changed() } })
+    this.idleTimer = this.after(9, () => { if (this.running && this.index === i && !this.demoing && !this.paused) { this.idle = true; this.changed() } })
   }
 
   heard(h, at, id) {
-    if (!this.running || this.demoing || this.listening) return
+    if (!this.running || this.demoing || this.paused || this.listening) return
     if (this.waiting) {
       const b = this.current
       if (!b) return
@@ -215,7 +215,7 @@ export class PlaySession {
   /** Bobo plays the current note. The app does not listen to itself meanwhile. */
   demo() {
     const b = this.current
-    if (!this.waiting || !this.running || this.demoing || !b) return
+    if (!this.waiting || !this.running || this.demoing || this.paused || !b) return
     this.demoing = true; this.idle = false
     this.hub.expect(null, this.id)
     this.changed()
@@ -230,6 +230,24 @@ export class PlaySession {
       this.changed()
     })
   }
+  /** Somebody has knocked: nothing is asked while they choose what to do. */
+  pause() {
+    if (!this.waiting || !this.running || this.demoing || this.paused || !this.current) return false
+    this.paused = true; this.idle = false; this.hint = null
+    this.hub.expect(null, this.id)
+    this.changed()
+    return true
+  }
+  goOn() {
+    if (!this.paused) return
+    this.paused = false
+    if (!this.running) return
+    this.hub.forget()
+    this.hub.expect(this.expectation(this.current.cue), this.id)
+    this.robot(0.6)
+    this.watchIdle(this.index)
+    this.changed()
+  }
   skip() {
     const b = this.current
     if (!this.waiting || !this.running || !b || this.demoing) return
@@ -241,7 +259,7 @@ export class PlaySession {
   }
   /** Playing by touching the neck on screen, for trying the app without a guitar. */
   touch(s) {
-    if (!this.running || !this.store.touchPlay || this.demoing || this.listening) return
+    if (!this.running || !this.store.touchPlay || this.demoing || this.paused || this.listening) return
     const at = this.hub.now() + this.hub.delay, t = (this.hub.now() - this.clockStart) / this.secondsPerBeat, fits = b => !b.cue.spot || b.cue.spot.midi === s.midi
     // In time, the nearest note of that pitch is meant, even if the road has just moved on.
     const b = this.waiting ? this.current : this.beats.filter(b => fits(b) && !this.isHit(b)).sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t))[0]

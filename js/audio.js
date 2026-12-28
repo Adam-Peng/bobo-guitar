@@ -11,7 +11,7 @@ class AudioHub {
     this.level = 0; this.pitch = 0; this.clarity = 0
     this.notes = new Map(); this.voices = new Set(); this.watchers = new Set()
     this.listener = null; this.onHeard = null; this.seq = 0; this.wanted = null; this.strict = true; this.bias = null
-    this.robot = null; this.hearing = false
+    this.robot = null; this.hearing = false; this.own = []          // [when, which note]: what the page itself has played
     this.dead = false                         // the microphone is open, but delivers nothing at all, not even hiss
   }
   changed() { for (const w of this.watchers) w() }
@@ -49,11 +49,13 @@ class AudioHub {
     try {
       const p = await navigator.permissions.query({ name: 'microphone' })
       const look = () => {
+        this.permission = p.state
         if (p.state === 'denied') { this.mic = 'denied'; this.why = 'NotAllowedError' }
         else if (this.mic === 'denied') { this.mic = 'unknown'; this.allowed = p.state === 'granted' }          // switched on in the settings meanwhile
         this.changed()
       }
       p.onchange = look
+      this.permission = p.state
       if (p.state === 'denied') look()
     } catch { /* Safari and Firefox may not tell */ }
   }
@@ -88,7 +90,7 @@ class AudioHub {
       const tap = this.tap = new AudioWorkletNode(this.ctx, 'tap', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })
       this.source = source
       const wire = new MessageChannel()
-      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, seq: this.seq, tune: this.tuning ?? null }, [wire.port2])
+      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, seq: this.seq, tune: this.tuning ?? null, talking: !!this.spoken }, [wire.port2])
       tap.port.postMessage({ port: wire.port1 }, [wire.port1])
       source.connect(tap)
       const mute = this.ctx.createGain(); mute.gain.value = 0          // some browsers only run what leads to the speaker
@@ -117,7 +119,14 @@ class AudioHub {
     if ('level' in m) { this.level = m.level; this.pitch = m.pitch; this.clarity = m.clarity }
     if (m.tuned && m.tuned === this.tuning) this.onTuned?.(m.reading, m.loud)
     if (m.heard && m.seq === this.seq) this.onHeard?.(m.heard, m.at, m.id)       // an answer to an earlier question is out of date
+    if (m.signal && !this.isOwn(m.signal)) this.onSignal?.(m.signal)
     if (m.delay) store.delay = Math.round(m.delay * 1000) / 1000
+  }
+
+  /** Bobo's own notes come back through the microphone. They must not turn his pages. */
+  isOwn(s) {
+    const mine = this.own.filter(([t]) => s.at > t - 0.05 && s.at < t + this.delay + 0.3), midi = s.string || s.aim
+    return midi ? mine.some(([, m]) => Math.abs(m - midi) < 0.6) : !!s.strum && mine.length > 0
   }
 
   // The clock: the sound card's own, made smooth enough to draw with.
@@ -168,6 +177,8 @@ class AudioHub {
     this.wanted = null; this.plan = plan; this.seq++
     this.worker?.postMessage({ expect: null, plan, seq: this.seq })
   }
+  /** Bobo is speaking: strings must be found inside his voice. */
+  talking(on) { this.spoken = on; this.worker?.postMessage({ talking: on }) }
   /** Ignore everything heard so far, so the app never grades its own playing. */
   forget() { this.worker?.postMessage({ flush: true }) }
   /** Measure the real delay from clicks that are about to sound. */
@@ -199,21 +210,21 @@ class AudioHub {
     const next = () => { while (m <= HIGHEST && this.notes.has(m)) m++; if (m <= HIGHEST) { this.note(m); setTimeout(next, 12) } }
     setTimeout(next, 60)
   }
-  add(buffer, at, gain, to = this.out) {
+  add(buffer, at, gain, to = this.out, midi = 0) {
     const s = this.ctx.createBufferSource(), g = this.ctx.createGain(), v = { s, g }
     s.buffer = buffer; g.gain.value = gain
     s.connect(g).connect(to)
     s.start(Math.max(this.ctx.currentTime, at))
-    if (to === this.out) { this.voices.add(v); s.onended = () => { this.voices.delete(v); g.disconnect() } }
+    if (to === this.out) { if (midi) { this.own = this.own.filter(([t]) => t > this.ctx.currentTime - 2); this.own.push([Math.max(this.ctx.currentTime, at), midi]) } this.voices.add(v); s.onended = () => { this.voices.delete(v); g.disconnect() } }
     return v
   }
   /** `at` is a time on this clock; without it the sound starts now. */
   play(cue, at = this.now(), gain = 0.6) {
     if (!this.ctx) return
-    if (cue.spot) this.add(this.note(cue.spot.midi), at, gain)
-    else cue.spots.forEach((s, i) => this.add(this.note(s.midi), at + i * 0.016, gain * 0.5))
+    if (cue.spot) this.add(this.note(cue.spot.midi), at, gain, this.out, cue.spot.midi)
+    else cue.spots.forEach((s, i) => this.add(this.note(s.midi), at + i * 0.016, gain * 0.5, this.out, s.midi))
   }
-  playMidi(midi, at = this.now(), gain = 0.6) { if (this.ctx) this.add(this.note(Math.min(HIGHEST, midi)), at, gain) }
+  playMidi(midi, at = this.now(), gain = 0.6) { if (this.ctx) this.add(this.note(Math.min(HIGHEST, midi)), at, gain, this.out, midi) }
   click(accent, at, gain = 0.22) {
     if (!this.ctx) return
     this.ticks ??= [false, true].map(a => { const x = click(a, this.ctx.sampleRate), b = this.ctx.createBuffer(1, x.length, this.ctx.sampleRate); b.getChannelData(0).set(x); return b })

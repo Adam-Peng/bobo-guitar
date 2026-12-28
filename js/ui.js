@@ -53,11 +53,28 @@ export function h(tag, props, ...kids) {
 }
 export const px = n => `calc(${n} * var(--u))`
 
+/** The sign for a string that is to be plucked, drawn among the others as the neck shows them, or for two knocks. */
+export function keySign(n) {
+  if (n === 'knock') return h('i.key.knocks', icon('knock'), '×2')
+  const at = keySign.thinOnTop?.() ? n - 1 : 6 - n
+  return h('i.key', h('i', [0, 1, 2, 3, 4, 5].map(k => h('u' + (k === at ? '.this' : '')))), String(n))
+}
+/** Makes a button that the guitar can press as well: {pluck: string number, note: midi, strum, knock}; `rest`: not in its first seconds. */
+export function keyed(el, { pluck, note, strum, knock, rest } = {}) {
+  if (pluck) el.dataset.pluck = pluck
+  if (note) el.dataset.note = note
+  if (strum) el.dataset.strum = ''
+  if (knock) el.dataset.knock = ''
+  el.keyedAt = performance.now() / 1000; el.rest = rest
+  if (pluck || knock) el.append(keySign(pluck || 'knock'))
+  return el
+}
+
 /** A chunky button that sinks when pressed. */
-export const button = (text, act, { ic, color = INK.coral, ink = '#fff', size = 18, pad = 22, label, cls = '' } = {}) =>
-  h('button.chunky' + cls, { onclick: act, label, fs: size, type: 'button', style: { '--c': color, '--d': mix(color, '#000000', 0.24), '--ink': ink, '--pad': pad } }, ic ? icon(ic) : null, text ? h('span', text) : null)
-export const round = (ic, act, label, { color = INK.card, ink = INK.text, size = 44 } = {}) =>
-  h('button.round', { onclick: act, label, fs: size * 0.46, type: 'button', style: { '--c': color, '--d': mix(color, '#000000', 0.2), '--ink': ink, '--s': size } }, icon(ic))
+export const button = (text, act, { ic, color = INK.coral, ink = '#fff', size = 18, pad = 22, label, cls = '', ...keys } = {}) =>
+  keyed(h('button.chunky' + cls, { onclick: act, label, fs: size, type: 'button', style: { '--c': color, '--d': mix(color, '#000000', 0.24), '--ink': ink, '--pad': pad } }, ic ? icon(ic) : null, text ? h('span', text) : null), keys)
+export const round = (ic, act, label, { color = INK.card, ink = INK.text, size = 44, ...keys } = {}) =>
+  keyed(h('button.round', { onclick: act, label, fs: size * 0.46, type: 'button', style: { '--c': color, '--d': mix(color, '#000000', 0.2), '--ink': ink, '--s': size } }, icon(ic)), keys)
 export const badge = (f, size) => h('span.badge', { style: { '--s': size, background: FINGER[f], color: fingerInk(f), borderColor: f ? '#fff' : alpha(INK.text, 0.7) } }, String(f))
 export const starRow = (n, size) => h('span.stars', { fs: size, label: `${n}/3` }, [0, 1, 2].map(i => icon('star', { color: i < n ? INK.sun : alpha(INK.text, 0.16) })))
 export const pill = (...kids) => h('div.pill', ...kids)

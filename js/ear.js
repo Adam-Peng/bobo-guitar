@@ -47,7 +47,8 @@ export class GuitarEar {
     this.ambient = 0
     this.fft = new RealFFT(FLUX_N)
     this.decomposer = new Decomposer(sr)
-    this.onEvent = this.onPitch = this.onLevel = null
+    this.onEvent = this.onPitch = this.onLevel = this.onStep = null
+    this.attack = -1                          // when the newest attack was, whether or not anybody asked for a note
     this.expect = null
     // While the game waits for a note, talking must not count as playing. Playing in time cannot be cheated that way,
     // and there the click from the speaker would confuse the check, so it is switched off.
@@ -69,7 +70,7 @@ export class GuitarEar {
     // a voice swells, wobbles and changes colour.
     this.shape = { spread: 9, swell: 9, stir: 9, attack: 0 }
     this.attackFlux = 0; this.early = 0; this.late = 0; this.stirs = []
-    this.steady = []; this.ticks = 0; this.ringing = new Map()
+    this.steady = []; this.ticks = 0; this.ringing = new Map(); this.strummed = -1e9
     this.plan = null; this.base = 0; this.due = []; this.target = null
   }
 
@@ -130,6 +131,7 @@ export class GuitarEar {
     const audible = rms > Math.max(0.0012, this.floorLevel * 2.2)
     const pitch = audible ? yin(this.recent(1024 + 340, this.total), this.sampleRate, 1024) : null
     this.onPitch?.(pitch ? pitch.midi : 0, pitch ? pitch.clarity : 0)
+    this.onStep?.(rms, pitch)
 
     if (this.plan && this.onset === null) {
       const next = this.dueAt(this.base + this.now)[0] ?? null
@@ -171,7 +173,7 @@ export class GuitarEar {
     // The six strings of a strum land within a tenth of a second, so they count as one attack.
     const quiet = this.expect?.chord ? 0.18 : 0.085
     if (!(at - this.lastOnset > quiet * this.sampleRate) || (!this.plan && at < this.expectSince - HOP * 3)) return
-    this.lastOnset = at
+    this.lastOnset = this.attack = at
 
     // A plucked string jumps in loudness within a few hops; a voice swells.
     const earlier = this.levels.slice(0, -4).slice(-4)
@@ -223,6 +225,7 @@ export class GuitarEar {
     if (o === null) return
     if (heard.kind === 'right' && this.expect && 'note' in this.expect) this.ringing.set(this.expect.note, o)
     if (heard.kind === 'wrong') this.ringing.set(heard.midi, o)
+    if (heard.kind === 'right' && this.expect?.chord) this.strummed = o
     this.drop()
     if (this.plan && this.target && heard.kind === 'right') this.target.heard = true
     this.onEvent?.({ time: o / this.sampleRate, decided: this.now, heard, id: this.target?.id })
@@ -281,8 +284,17 @@ export class GuitarEar {
     if (elapsed >= 0.32) this.finish({ kind: 'unclear' })
   }
 
+  /** The strings of a chord beat against each other, which looks like another strum. A real one is louder than what still rings, or has a clear attack. */
+  isEcho() {
+    if (this.onset - this.strummed > 4 * this.sampleRate) return false
+    const b = this.before, n = Math.floor(0.03 * this.sampleRate); let e = 0
+    for (let i = b.length - n; i < b.length; i++) e += b[i] * b[i]
+    return this.attackFlux < 0.08 && Math.max(this.early, this.late) < 1.2 * Math.sqrt(e / n)          // the first string of a strum may be soft
+  }
+
   judgeChord(chord, elapsed) {
     if (elapsed < 0.16) return
+    if (!this.plan && this.isEcho()) return this.drop()
     const v = this.decomposer.check(chord, this.recent(Math.min(LONG, this.total - this.onset - 64), this.total))
     if (v.score > 0.62 && !v.missing) return this.finish({ kind: 'right', cents: 0 })
     if (elapsed >= 0.26) {

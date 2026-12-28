@@ -189,3 +189,28 @@ input[type=text] { font-size: max(16px, calc(17 * var(--u))); font-weight: 700; 
 /* Taller than wide: an upright tablet. */
 .tall .road { height: 30% } .tall .stage > .neck { flex: 0 1 auto; aspect-ratio: 1.36 } .tall .talk { flex-direction: column } .tall .talk .side { width: auto } .tall .echo .neck { flex: 0 1 auto; aspect-ratio: 1.36 } .tall .welcome .card { flex-direction: column } .tall .welcome .what { justify-items: center; text-align: center }
 .tall .hud { gap: calc(7 * var(--u)) } .tall .hud .chunky { padding: 0 calc(11 * var(--u)) } .tall .hud .me .icon { display: none }
+
+/* The guitar as a remote control: a small sign on every button it can press, and a light that fills while the string rings on */
+.chunky, .round, .choice, .song { position: relative }
+.key { display: none; position: absolute; z-index: 2; right: calc(-7 * var(--u)); top: calc(-13 * var(--u)); align-items: center; gap: calc(3 * var(--u)); height: calc(22 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: calc(8 * var(--u)); background: var(--text); color: #fff; font: 900 calc(13 * var(--u))/1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; box-shadow: 0 0 0 calc(2 * var(--u)) var(--card), 0 calc(2 * var(--u)) calc(5 * var(--u)) rgba(0, 0, 0, .25); pointer-events: none }
+.key > i { display: grid; align-content: space-between; width: calc(15 * var(--u)); height: calc(15 * var(--u)) }
+.key u { display: block; height: calc(1 * var(--u)); border-radius: 9em; background: rgba(255, 255, 255, .42) }
+.key .this { height: calc(3 * var(--u)); background: var(--sun) }
+.key .icon { width: calc(15 * var(--u)); height: calc(15 * var(--u)); --c: var(--text); color: var(--sun) }
+.plucks .round[data-pluck]:not(.choose > .round) { margin-right: calc(30 * var(--u)) }
+.plucks .round[data-knock] { margin-right: calc(38 * var(--u)) }
+.plucks .choose .chunky[data-pluck="3"] > .key, .plucks .choose .chunky[data-pluck="4"] > .key, .plucks .choose .chunky[data-pluck="5"] > .key { top: auto; bottom: calc(-15 * var(--u)); right: 50%; transform: translateX(50%) }
+.round > .key { right: auto; left: calc(100% - 7 * var(--u)); top: 50%; transform: translateY(-50%) } .choose > .round > .key { left: auto; right: calc(100% - 7 * var(--u)) }
+.choice > .key { right: calc(16 * var(--u)); top: calc(14 * var(--u)); transform: scale(1.35); transform-origin: 100% 0 }
+.song > .key { right: calc(8 * var(--u)); top: calc(8 * var(--u)) }
+.step > .key { display: flex; position: static; box-shadow: none; transform: scale(1.2); margin: 0 calc(6 * var(--u)); min-width: calc(42 * var(--u)); justify-content: center; flex: none }
+.plucks [data-pluck] > .key, .plucks [data-knock] > .key { display: flex }
+.plucks .helps > .icon { opacity: 0 } .helps { display: none; min-width: calc(60 * var(--u)) } .plucks .helps { display: inline-flex } .plucks .helps > .key { position: absolute; inset: 0; justify-content: center; height: 100%; background: none; color: var(--text); box-shadow: none; font-size: calc(15 * var(--u)) } .helps > .key .icon { width: calc(21 * var(--u)); height: calc(21 * var(--u)); color: var(--text); --c: var(--bone) }
+.turner { display: none; gap: calc(8 * var(--u)) } .plucks .turner { display: flex }
+.plucks .marked { outline: calc(4 * var(--u)) solid var(--sun); outline-offset: calc(2 * var(--u)) }
+.aimed::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 255, 255, .55); transform-origin: 0 50%; animation: fill .45s linear both; pointer-events: none }
+.aimed > .key { background: var(--leaf) }
+.fired { filter: brightness(1.12) }
+@keyframes fill { from { transform: scaleX(0) } }
+.helper { min-width: calc(330 * var(--u)) } .offers { display: grid; grid-template-columns: 1fr 1fr; gap: calc(18 * var(--u)) calc(20 * var(--u)); width: 100%; padding: calc(6 * var(--u)) }
+.home .goon .key { right: calc(6 * var(--u)) } .hud .key { top: auto; bottom: calc(-13 * var(--u)) }

@@ -7,6 +7,7 @@ import { Neck, THICK } from './neck.js'
 import { store, tr } from './store.js'
 import { describe } from './lines.js'
 import { hub } from './audio.js'
+import { help, helper } from './remote.js'
 
 export const AUTO = new URLSearchParams(location.search).has('auto')
 
@@ -32,7 +33,8 @@ export class PlayStage {
     this.said = h('div.said')
     this.skip = button(tr('先跳过', 'Skip'), () => s.skip(), { color: INK.bone, ink: INK.text, size: 13, pad: 14 })
     this.hear = button(tr('听一下', 'Hear it'), () => s.demo(), { ic: 'speaker', color: INK.sky, size: 13, pad: 14 })
-    this.bar = h('div.bar', this.said, this.skip, this.hear, ear(() => hearing() && s.running && !s.listening && !s.demoing))
+    this.leave = opts.back
+    this.bar = h('div.bar', this.said, this.skip, this.hear, s.waiting ? helper(() => this.callBobo()) : null, ear(() => hearing() && s.running && !s.listening && !s.demoing))
     this.el = h('div.stage', this.road, this.bar, this.neck.el)
     this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0
     s.onChange = () => this.update()
@@ -40,7 +42,18 @@ export class PlayStage {
     this.update()
   }
   start() { this.s.start() }
-  stop() { this.s.stop() }
+  stop() { this.shut?.(); this.s.stop() }
+  /** Two knocks, or a touch on the fist: the music waits, and the strings answer Bobo instead. */
+  callBobo() {
+    const s = this.s, quiet = { color: INK.bone, ink: INK.text }
+    if (!s.pause()) return
+    this.shut = help(this.el.closest('.page'), [
+      { text: tr('接着弹', 'Keep playing'), ic: 'play', pluck: 1, act: () => s.goOn() },
+      { text: tr('听一下这个音', 'Hear this one'), ic: 'speaker', color: INK.sky, pluck: 2, act: () => { s.goOn(); s.demo() } },
+      { text: tr('跳过这个音', 'Skip this one'), ic: 'next', ...quiet, pluck: 3, act: () => { s.goOn(); s.skip() } },
+      this.leave && { text: tr('回上一步', 'Go back'), ic: 'back', ...quiet, pluck: 6, act: this.leave },
+    ])
+  }
 
   update() {
     if (this.s.waiting && this.s.index !== this.kept) { this.kept = this.s.index; store.keepNotes([...this.s.marks.values()]) }

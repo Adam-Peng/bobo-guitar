@@ -14,8 +14,10 @@ function best(voices) {
 }
 
 class Voice {
+  get speaking() { return !!this.busy }
+  set speaking(on) { if (on !== this.busy) { this.busy = on; hub.talking(on) } }
   constructor() {
-    this.speaking = false; this.turn = 0; this.sounds = new Map()
+    this.turn = 0; this.sounds = new Map()
     this.ready = fetch(at('index.json')).then(r => r.ok ? r.json() : []).then(a => new Set(a), () => new Set())
   }
   /** Phones let a page speak only after a touch has asked for it once. */

@@ -6,7 +6,7 @@ import { store, tr } from './store.js'
 
 /** A full page over a landscape, with a title and a way back. */
 export function sheet(title, scene, close, ...content) {
-  return h('div.page.sheet', scenery(scene), h('header', round('back', close, tr('返回', 'Back'), { size: 42 }), title ? h('h1.pill', title) : null), h('main', ...content))
+  return h('div.page.sheet', scenery(scene), h('header', round('back', close, tr('返回', 'Back'), { size: 42, pluck: 6 }), title ? h('h1.pill', title) : null), h('main', ...content))
 }
 
 export function home(go) {
@@ -65,14 +65,14 @@ export function home(go) {
   map.onwheel = e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { map.scrollLeft += e.deltaY; e.preventDefault() } }
   drag(map)
 
-  const tab = (ic, text, color, to) => button(text, () => go(to), { ic, color, ink: color === INK.sun ? INK.text : '#fff', size: 16, pad: 15 })
+  const tab = (ic, text, color, to, pluck) => button(text, () => go(to), { ic, color, pluck, ink: color === INK.sun ? INK.text : '#fff', size: 16, pad: 15 })
   const chip = (ic, text, color) => h('div.pill.chip', icon(ic, { color }), h('span', text))
   const el = h('div.page.home', map,
     h('div.hud',
       h('button.pill.me', { onclick: () => go('parents'), label: tr('进步和设置', 'Progress and settings') }, canvas('.mini', (c, w, hh) => { pick(c, 0, 0, w, hh); c.fillStyle = grad(c, 0, 0, 0, hh, '#FF9A5C', INK.coral); c.fill() }), h('span', store.name || tr('小吉他手', 'Guitarist')), icon('chart', { color: INK.soft })),
       chip('star', String(store.totalStars), INK.sun), store.streak ? chip('flame', tr(`${store.streak} 天`, `${store.streak} d`), INK.coral) : null,
-      h('div.gap'), tab('songs', tr('曲库', 'Songs'), INK.sky, 'songs'), tab('game', tr('游戏', 'Games'), INK.leaf, 'games'), tab('fork', tr('调音', 'Tune'), INK.sun, 'tuner')),
-    h('div.goon', button(store.totalStars ? tr(`继续：${now.title[0]}`, `Next: ${now.title[1]}`) : tr('开始', 'Start'), () => go('lesson', now), { ic: 'play', size: 21, pad: 28 })))
+      h('div.gap'), tab('songs', tr('曲库', 'Songs'), INK.sky, 'songs', 2), tab('game', tr('游戏', 'Games'), INK.leaf, 'games', 3), tab('fork', tr('调音', 'Tune'), INK.sun, 'tuner', 4)),
+    h('div.goon', button(store.totalStars ? tr(`继续：${now.title[0]}`, `Next: ${now.title[1]}`) : tr('开始', 'Start'), () => go('lesson', now), { ic: 'play', size: 21, pad: 28, pluck: 1 })))
   return { el, start() { map.scrollLeft = place.x - view.w / 2; near() } }
 }
 

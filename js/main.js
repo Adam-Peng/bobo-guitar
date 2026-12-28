@@ -12,6 +12,7 @@ import { gamesMenu, arcade, tuner } from './games.js'
 import { songsPage, songPlay } from './songs-page.js'
 import { parents, install, canInstall, installed } from './parents.js'
 import { keepNew, waiting, restart } from './update.js'
+import { remote } from './remote.js'
 
 const app = document.getElementById('app'), query = new URLSearchParams(location.search)
 let now = null, place = ['home']
@@ -25,7 +26,7 @@ if (query.has('lang')) store.language = query.get('lang')
 const PAGES = {
   home: () => home(go), lesson: (l, last) => lesson(l, go, last), songs: () => songsPage(go), song: (s, mode, last) => songPlay(s, mode, go, last), games: () => gamesMenu(go),
   balloons: () => arcade('balloons', go), echo: () => arcade('echo', go), parents: () => parents(go, () => show(place)), welcome, mic: micHelp, back, install: () => ({ el: sheet('', 'seaside', () => go('parents'), h('div.results', install(() => go('parents')))) }),
-  tuner: () => { const t = tuner(false, () => go('home')); return { ...t, el: sheet(tr('调音', 'Tuner'), 'night', () => go('home'), t.el) } },
+  tuner: () => { const t = tuner(false, () => go('home'), () => go('home')); const el = sheet(tr('调音', 'Tuner'), 'night', () => go('home'), t.el); delete el.querySelector('header .round').dataset.pluck; return { ...t, el } },
 }
 const KEPT = new Set(['home', 'songs', 'games', 'balloons', 'echo', 'tuner', 'parents'])
 const LISTENS = new Set(['lesson', 'song', 'balloons', 'echo', 'tuner'])
@@ -142,7 +143,7 @@ function micHelp(...then) {
 
 // Sound starts with the first touch, and has to be woken after a phone call or a pause.
 let touched = false
-const wake = () => { hub.start(); voice.unlock(); if (heeding() && hub.mic === 'granted' && !hub.hears) hub.openMic(); if (!touched) { touched = true; navigator.storage?.persist?.()?.catch?.(() => {}) } }          // and the browser is asked not to clear our data
+const wake = () => { hub.start(); voice.unlock(); if (heeding() && hub.mic === 'granted' && !hub.hears || store.remote && !store.touchPlay && hub.mic === 'unknown' && hub.permission === 'granted') hub.openMic(); if (!touched) { touched = true; navigator.storage?.persist?.()?.catch?.(() => {}) } }          // and the browser is asked not to clear our data
 for (const e of ['pointerup', 'keydown']) window.addEventListener(e, wake, true)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { store.write(); store.copy(); voice.stop(); return }
@@ -160,6 +161,7 @@ setInterval(() => {
   const off = !!hub.listener && !hub.running
   quietSince = off ? quietSince || performance.now() : 0
   const show = off && performance.now() - quietSince > 700
+  remote.look()
   const mute = heeding() && (hub.dead || !hub.hears)
   if (mute && deaf.parentNode !== now.el) now.el.append(deaf)
   if (deaf.hidden === mute) { deaf.hidden = !mute; deaf.lastChild.textContent = hub.dead ? tr('麦克风没有声音，点这里看看', 'The microphone is silent. Tap here') : tr('麦克风断开了，点这里接着听', 'The microphone was switched off. Tap here') }
@@ -180,7 +182,7 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 300))
 resize()
 hub.checkMic()
 
-window.bobo = { hub, store, go, view, log: [], get page() { return place[0] }, get place() { return place } }
+window.bobo = { hub, store, go, remote, view, log: [], get page() { return place[0] }, get place() { return place } }
 const [first, id, how] = (query.get('open') || '').split(':')
 if (first) store.welcomed = true
 const target = first === 'lesson' ? ['lesson', LESSONS.find(l => l.id === id)] : first === 'song' ? ['song', findSong(id), how === 'wait' ? { wait: true } : how === 'listen' ? { listen: 1 } : { tempo: Number(how) || 1 }] : first ? [first] : null

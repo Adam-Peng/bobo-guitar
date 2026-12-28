@@ -1,6 +1,6 @@
 // The games and the tuner. Port of Views/Games.swift.
 import { OPEN, letterOf, firstPosition, noteCue } from './music.js'
-import { INK, FINGER, mix, alpha, h, view, button, round, badge, canvas, icon, timers, animate, pill, px } from './ui.js'
+import { INK, FINGER, mix, alpha, h, view, button, round, badge, canvas, icon, timers, animate, pill, px, keyed, keySign } from './ui.js'
 import { bobo, sparkle, drawHand, BONES, oval, poly, write, grad, pick, box, drawBobo } from './art.js'
 import { Neck, THICK } from './neck.js'
 import { ear, listening, hearing, AUTO } from './stage.js'
@@ -8,6 +8,7 @@ import { store, tr } from './store.js'
 import { whereIs, TUNING, fingerName } from './lines.js'
 import { hub } from './audio.js'
 import { voice } from './voice.js'
+import { help, helper } from './remote.js'
 import { sheet } from './home.js'
 import { Tuning, CLOSE } from './tuning.js'
 import { confetti } from './art.js'
@@ -15,7 +16,7 @@ import { confetti } from './art.js'
 const any = a => a[Math.floor(Math.random() * a.length)], shuffled = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1])
 
 /** "Which one is finger two?" */
-export function fingerGame(done) {
+export function fingerGame(done, back = null) {
   const clock = timers(), order = [...shuffled([1, 2, 3, 4]), ...shuffled([1, 2, 3, 4]).slice(0, 2)]
   let i = 0, slips = 0, right = null, wrong = null, wrongAt = -9
   const stars = sparkle(220), friend = bobo(64), big = h('div.ask'), dots = h('div.dots'), what = h('b')
@@ -51,7 +52,12 @@ export function fingerGame(done) {
   }
   // For anyone who cannot use the picture: the same four choices as buttons.
   const keys = h('div.sr', [1, 2, 3, 4].map(f => h('button', { onclick: () => tap(f) }, fingerName(f))))
-  return { el: h('div.fingers', h('div.card.art', hand, stars, keys), h('div.card.side', h('span', tr('点一点', 'Tap')), big, what, dots, friend)), start: show, stop() { clock.clear(); voice.stop() } }
+  const quiet = { color: INK.bone, ink: INK.text }; let shut = null
+  const call = helper(() => { shut = help(el.closest('.page'), [
+    { text: tr('接着玩', 'Keep playing'), ic: 'play', pluck: 1, act() {} }, { text: tr('再听一遍', 'Hear again'), ic: 'speaker', color: INK.sky, pluck: 2, act: () => voice.say(whereIs(order[i])) },
+    { text: tr('跳过这一步', 'Skip this step'), ic: 'next', ...quiet, pluck: 3, act: () => done(null) }, back && { text: tr('回上一步', 'Go back'), ic: 'back', ...quiet, pluck: 6, act: back }]) })
+  const el = h('div.fingers', h('div.card.art', hand, stars, keys), h('div.card.side', h('span', tr('点一点', 'Tap')), big, what, dots, h('div.row', friend, call)))
+  return { el, free: true, start: show, stop() { shut?.(); clock.clear(); voice.stop() } }
 }
 
 /** Balloons carry note names. Play the note and its balloon pops. Nobody loses; missed balloons just float away. */
@@ -124,7 +130,7 @@ function drawBalloon(c, w, hh, text, color, first) {
 }
 
 /** Bobo plays a little phrase; the child plays it back. */
-export function echoGame(notes, rounds, done) {
+export function echoGame(notes, rounds, done, back = null) {
   const id = Symbol('echo'), clock = timers()
   let phrase = [], at = 0, mine = false, roundNo = 1, showing = null, peek = true, slips = 0, began = 0
   const friend = bobo(84), stars = sparkle(170), title = h('h2'), row = h('div.phrase'), no = h('span')
@@ -164,15 +170,21 @@ export function echoGame(notes, rounds, done) {
     store.record('echo', roundNo)
     clock.after(1.3, () => { if (rounds && roundNo >= rounds) return done(roundNo); roundNo++; newRound() })
   }
+  let shut = null
+  const call = helper(() => {
+    clock.clear(); hub.expect(null, id); mine = false; look()
+    const leave = rounds ? back : () => done(roundNo - 1)
+    shut = help(call.closest('.page'), [{ text: tr('再听一遍', 'Hear it again'), ic: 'again', color: INK.sky, pluck: 1, act: begin }, leave && { text: rounds ? tr('回上一步', 'Go back') : tr('不玩了', 'Finish'), ic: 'back', color: INK.bone, ink: INK.text, pluck: 6, act: leave }])
+  })
   function miss() { friend.mood = 'thinking'; if (++slips >= 2) peek = true; if (slips >= 4) begin(); else look() }
   return {
-    el: h('div.echo', h('div.card.top', h('div.who', friend, stars), h('div.what', title, row), h('div.side', no, h('div.row', again, eye, ear(() => hearing() && mine)), rounds ? null : button(tr('不玩了', 'Finish'), () => done(roundNo - 1), { color: INK.bone, ink: INK.text, size: 13, pad: 14 }))), neck.el),
+    el: h('div.echo', h('div.card.top', h('div.who', friend, stars), h('div.what', title, row), h('div.side', no, h('div.row', again, eye, call, ear(() => hearing() && mine)), rounds ? null : button(tr('不玩了', 'Finish'), () => done(roundNo - 1), { color: INK.bone, ink: INK.text, size: 13, pad: 14 }))), neck.el),
     start() { began = hub.now(); hub.listen(id, true, e => { if (!mine || at >= phrase.length) return; if (e.kind === 'right') hit(); else if (e.kind === 'wrong') miss() }); newRound() },
-    stop() { clock.clear(); if (began) store.practised(hub.now() - began); began = 0; hub.leave(id) },
+    stop() { shut?.(); clock.clear(); if (began) store.practised(hub.now() - began); began = 0; hub.leave(id) },
   }
 }
 
-export function tuner(guided, done) {
+export function tuner(guided, done, back = null) {
   const id = Symbol('tuner'), clock = timers(), t = new Tuning(), good = t.good
   let quiet = 0
   const secs = () => performance.now() / 1000, live = () => t.live(secs())
@@ -185,7 +197,7 @@ export function tuner(guided, done) {
     pick(c, x - d / 2, top, d, d * 1.05); c.fillStyle = live() ? INK.coral : '#C9C8D2'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2.5 * u; c.stroke()
   }, { moving: true })
   const finish = button('', done, { ic: 'next', size: 16 })
-  finish.append(h('span'))
+  finish.append(h('span')); finish.words = finish.lastChild; finish.append(keySign(1))
   function advice() {
     if (hub.mic !== 'granted') return tr('需要打开麦克风才能调音', 'The microphone is needed for tuning')
     const n = t.string, tighter = t.shown < 0
@@ -206,11 +218,17 @@ export function tuner(guided, done) {
     row.replaceChildren(...[6, 5, 4, 3, 2, 1].map(s => h('button' + (s === t.string ? '.now' : '') + (good.has(s) ? '.good' : ''), { onclick: () => choose(s), label: tr(`第 ${s} 弦`, `String ${s}`) + (good.has(s) ? tr('，已调准', ', in tune') : '') },
       h('i', good.has(s) ? icon('check') : letterOf(OPEN[s]), s === t.string ? stars : null), h('span', tr(`${s} 弦`, `string ${s}`)), h('u', { style: { height: px(THICK[s]), background: s >= 4 ? '#B98A52' : '#9B98A8' } }))))
     const all = good.size === 6
-    finish.lastChild.textContent = all ? tr('全部准了！', 'All in tune!') : tr('先这样', 'Good for now')
+    finish.words.textContent = all ? tr('全部准了！', 'All in tune!') : tr('先这样', 'Good for now')
     finish.style.setProperty('--c', all ? INK.leaf : INK.bone); finish.style.setProperty('--d', mix(all ? INK.leaf : INK.bone, '#000000', 0.24)); finish.style.setProperty('--ink', all ? '#fff' : INK.text)
-    help.hidden = !guided || all
+    ask.hidden = !guided || all
+    if (all && !finish.dataset.pluck) keyed(finish, { rest: 1.2 }).dataset.pluck = 1          // only now are the strings free again
+    if (!all) delete finish.dataset.pluck
   }
-  const help = h('div.pill.small', tr('可以请爸爸妈妈帮忙拧', 'Ask a grown-up to help turn'))
+  const ask = h('div.pill.small', tr('可以请爸爸妈妈帮忙拧', 'Ask a grown-up to help turn')), pitch = () => { hub.playMidi(OPEN[t.string]); quiet = secs() + 3.6 }
+  let shut = null
+  const call = helper(() => { shut = help(call.closest('.page'), [
+    { text: tr('接着调音', 'Keep tuning'), ic: 'fork', pluck: 1, act() {} }, { text: tr('听准的音', 'Hear the note'), ic: 'speaker', color: INK.sky, pluck: 2, act: pitch },
+    { text: tr('先这样', 'Good for now'), ic: 'next', color: INK.bone, ink: INK.text, pluck: 3, act: done }, back && { text: tr('回上一步', 'Go back'), ic: 'back', color: INK.bone, ink: INK.text, pluck: 6, act: back }]) })
   function follow() {
     clock.after(0.045, follow)
     const line = advice(); if (text.textContent !== line) text.textContent = line
@@ -229,19 +247,19 @@ export function tuner(guided, done) {
   look()
   return {
     el: h('div.tuner', h('div.card.dial', friend, h('div.what', text, gauge), listening(() => hub.mic === 'granted' && hub.hears && hub.running)), h('div.card', row),
-      h('div.row', button(tr('听准的音', 'Hear the note'), () => { hub.playMidi(OPEN[t.string]); quiet = secs() + 3.6 }, { ic: 'speaker', color: INK.sky, size: 16 }), h('div.gap'), help, finish)),
+      h('div.row', button(tr('听准的音', 'Hear the note'), pitch, { ic: 'speaker', color: INK.sky, size: 16 }), call, h('div.gap'), ask, finish)),
     start() { hub.listen(id, true, () => {}); if (AUTO) return void clock.after(0.4, done); if (guided) voice.say(TUNING); hub.tune(OPEN[t.string], heard); follow() },
-    stop() { clock.clear(); voice.stop(); hub.tune(null, null); hub.leave(id) },
+    stop() { shut?.(); clock.clear(); voice.stop(); hub.tune(null, null); hub.leave(id) },
   }
 }
 
 export function gamesMenu(go) {
-  const card = (title, text, key, to, art) => h('button.card.choice', { onclick: () => go(to) }, art, h('b', title), h('span', text), h('em', icon('trophy'), tr(`最好成绩 ${store.best(key)}`, `Best ${store.best(key)}`)))
+  const card = (title, text, key, to, art, pluck) => keyed(h('button.card.choice', { onclick: () => go(to) }, art, h('b', title), h('span', text), h('em', icon('trophy'), tr(`最好成绩 ${store.best(key)}`, `Best ${store.best(key)}`))), { pluck })
   const three = canvas('.pic', (c, w, hh) => [INK.coral, INK.sky, INK.sun].forEach((col, i) => { c.save(); c.translate(w / 2 + [-1, 1, 0][i] * hh * 0.42, hh * (i === 2 ? 0.46 : 0.58)); drawBalloon(c, hh * 0.56, hh * 0.8, ['G', 'E', 'B'][i], col, false); c.restore() }))
   const friend = canvas('.pic', (c, w, hh, t) => drawBobo(c, w / 2, hh / 2, hh / 1.55, 'listening', t), { moving: true, fps: 30 })
   return { el: sheet(tr('游戏', 'Games'), 'seaside', () => go('home'), h('div.choices',
-    card(tr('气球', 'Balloons'), tr('弹出气球上的音，气球就会爆开', 'Play the note on a balloon to pop it'), 'balloons', 'balloons', three),
-    card(tr('回声山谷', 'Echo Valley'), tr('拨拨弹一句，你照样弹回来', 'Bobo plays a phrase, you play it back'), 'echo', 'echo', friend))) }
+    card(tr('气球', 'Balloons'), tr('弹出气球上的音，气球就会爆开', 'Play the note on a balloon to pop it'), 'balloons', 'balloons', three, 1),
+    card(tr('回声山谷', 'Echo Valley'), tr('拨拨弹一句，你照样弹回来', 'Bobo plays a phrase, you play it back'), 'echo', 'echo', friend, 2))) }
 }
 /** A game on its own: play, see the score, play again. */
 export function arcade(kind, go) {
@@ -249,10 +267,11 @@ export function arcade(kind, go) {
   const play = () => { now?.stop(); now = kind === 'balloons' ? balloonGame(store.knownNotes, 60, over, { inset: true }) : echoGame(store.knownNotes, null, over); main.replaceChildren(now.el); now.start() }
   const over = score => {
     now.stop(); now = null; hub.cheer()
-    main.replaceChildren(h('div.results', confetti(), h('div.card.panel', bobo(100, 'happy'), h('strong', String(score)), h('div.row', round('back', () => go('games'), tr('返回', 'Back'), { size: 48 }), button(tr('再来一次', 'Again'), play, { ic: 'again' })))))
+    main.replaceChildren(h('div.results', confetti(), h('div.card.panel', bobo(100, 'happy'), h('strong', String(score)), h('div.row', round('back', () => go('games'), tr('返回', 'Back'), { size: 48, pluck: 6, rest: 1.2 }), button(tr('再来一次', 'Again'), play, { ic: 'again', pluck: 1, rest: 1.2 })))))
   }
   const el = sheet(kind === 'echo' ? tr('回声山谷', 'Echo Valley') : '', kind === 'echo' ? 'woods' : 'seaside', () => go('games'), main)
   if (kind === 'balloons') el.classList.add('lift')
+  delete el.querySelector('header .round').dataset.pluck          // here the strings are the game
   return { el, start: play, stop: () => now?.stop() }
 }
 export { pill, animate }
