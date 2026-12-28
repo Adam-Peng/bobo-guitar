@@ -15,7 +15,11 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 | 弹奏规则 | `js/session.js` |
 | 画面 | `js/neck.js` 指板，`js/stage.js` 弹奏，`js/home.js` 地图，`js/art.js` 图画，`style.css` 样式 |
 
-新增 js 文件时，也要写进 `sw.js` 的清单，断网时才能用。
+## 更新怎样到达装好的 app
+
+- 只要提交并推送，不用做别的：提交时 `stamp.py` 自动写好 `files.json`（每个文件的指纹）。重新克隆仓库后要先运行一次 `python3 stamp.py --hook`。
+- 联网打开时直接就是新版。从后台切回来时会去问有没有新版（`js/update.js`）：在地图上马上换；正在弹就等回到地图再换；离开超过十分钟，弹到一半也换，停在「欢迎回来」，进度不丢。
+- 新版先整套下载、核对指纹，齐了才换（`sw.js`），不会新旧各一半；没下完或断网就继续用旧版。只下载变了的文件，录音也一样。
 
 ## 数据、离线、安装
 
@@ -31,6 +35,7 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 - `test/rooms.sh`：采样吉他弹完所有歌，放在十种环境里听（噪声、嗡嗡声、回声、说话、离得远……），最重要的是「弹对却判错」要接近 0。可以只跑几种：`rooms.sh quiet talking`。
 - `test/speech.js`：只有人说话时，不能当成在弹琴。
 - 真页面里调音：在浏览器控制台运行 `(await import('/test/pegs.js')).start([-180, 90, -60, 140, -25, 40])`，约 50 秒后看 `window.pegs`：`over` 要是 true，`cents` 是每根弦真正还差多少，六个都该在 5 以内。离线测试漏掉过的毛病是在这里发现的。
+- 麦克风出各种问题时页面怎么说、怎么恢复：先点一下页面，再在控制台运行 `await (await import('/test/microphone.js')).microphone()`，约 13 秒。
 - `test/course.sh`：机器人在虚拟时钟上弹完全部课程和歌曲，约半分钟。
 - 浏览器打开 `/test/robots.html`：八个页面同时把课程真的走一遍，约三分钟。`?only=cake&do=tempo` 只跑一首。
 - 网址参数：`?robot` 自己弹，`?auto` 不等人，`?open=lesson:buns` 或 `?open=song:star:0.75` 直接打开，`?set=lefty,!voiceOn` 改设置，`?as=2` 不碰真正的进度，`?nosw` 不用离线缓存。

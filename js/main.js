@@ -11,6 +11,7 @@ import { lesson } from './lesson.js'
 import { gamesMenu, arcade, tuner } from './games.js'
 import { songsPage, songPlay } from './songs-page.js'
 import { parents, install, canInstall, installed } from './parents.js'
+import { keepNew, waiting, restart } from './update.js'
 
 const app = document.getElementById('app'), query = new URLSearchParams(location.search)
 let now = null, place = ['home']
@@ -34,6 +35,7 @@ function show(where) {
   now?.stop?.(); voice.stop()
   place = where
   if (KEPT.has(where[0]) && store.place?.at !== where[0]) store.place = { at: where[0] }          // lessons and songs keep their own, with every step
+  if (waiting() && KEPT.has(where[0]) && !LISTENS.has(where[0]) && restart()) return          // between two pages is a good moment for a new version
   document.documentElement.lang = store.language === 'zh' ? 'zh-CN' : 'en'
   now = PAGES[where[0]](...where.slice(1))
   now.el.classList.add('fade')
@@ -186,5 +188,8 @@ else {
   if (scroll) requestAnimationFrame(() => { const e = document.querySelector('.map:not(.neck)') ?? document.querySelector('.scroll'); if (e) { if (e.classList.contains('map')) e.scrollLeft = scroll * view.u; else e.scrollTop = scroll * view.u } })
 }
 
-if ('serviceWorker' in navigator && !window.claude && !query.has('nosw')) navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch(e => console.warn('Offline use:', e.message))
+if ('serviceWorker' in navigator && !window.claude && !query.has('nosw')) {
+  const free = () => ['home', 'songs', 'games', 'back', 'install', 'mic'].includes(place[0]) && document.activeElement?.tagName !== 'INPUT'
+  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).then(r => keepNew(r, free)).catch(e => console.warn('Offline use:', e.message))
+}
 export { round }
