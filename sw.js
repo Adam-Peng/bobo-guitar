@@ -23,6 +23,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return
   const key = e.request.mode === 'navigate' ? './' : url.origin + url.pathname
+  if (url.pathname.endsWith('voice/index.json')) e.waitUntil(recordings())          // asked for at every start: new recordings arrive by themselves
   e.respondWith((async () => {
     const cache = await caches.open(CACHE), kept = await cache.match(key)
     if (kept && url.pathname.endsWith('.m4a')) return kept

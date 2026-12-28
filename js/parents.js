@@ -5,6 +5,7 @@ import { Neck } from './neck.js'
 import { store, tr } from './store.js'
 import { sheet } from './home.js'
 import { hub } from './audio.js'
+import { voice } from './voice.js'
 
 /** Running from its own icon, without the browser around it. */
 export const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
@@ -62,6 +63,7 @@ export function parents(go, redraw) {
       row(tr('清除进度', 'Erase progress'), erase)),
     h('p.note', tr('声音只在这台设备上分析，不录音，也不上传。麦克风能听出音对不对，但看不到用的是哪根手指，指法请大人偶尔看一眼。', 'Sound is analysed on this device only; nothing is recorded or sent. The microphone can tell which note was played but not which finger played it, so please glance at the fingering now and then.')),
     h('p.note', window.claude ? tr('进度存在这个浏览器里，换一台设备或清除浏览数据后会从头开始。', 'Progress is kept in this browser. It does not move to another device, and clearing browsing data erases it.') : installed() ? tr('所有进度都只存在这台设备上，存了两份。换设备前请先备份。', 'All progress is kept on this device only, in two copies. Back it up before you change devices.') : tr('所有进度都只存在这个浏览器里。请放到桌面，从图标打开：Safari 会清掉七天没打开过的网站的数据，但不会清掉桌面上的。', 'All progress is kept in this browser only. Put it on the Home Screen and open it there: Safari clears the data of websites not visited for seven days, but not of those on the Home Screen.')), said))
+  voice.ready.then(recorded => { if (recorded.size) el.querySelector('.scroll').append(h('p.note', tr('拨拨的声音：Built with Fish Audio', "Bobo's voice: Built with Fish Audio"))) })          // asked for by the licence of the voice
   if (window.claude) el.querySelector('header').append(h('div.gap'), h('claude-share'))          // claude.ai draws its share button here
   return { el }
 }
