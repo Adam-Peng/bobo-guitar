@@ -4,7 +4,7 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 
     python3 Tools/serve.py        # 然后打开 http://localhost:5190
 
-麦克风只在 `https://` 或 `localhost` 下可用。放到网上时上传整个 `web/`，`test/` 可以不传。
+正式网址：https://adam-peng.github.io/bobo-guitar/ （GitHub Pages，`main` 分支）。`web/` 本身就是那个仓库；改完后 `git add -A && git commit && git push`，一分钟左右生效，刷新就是新的。`test/` 不上传，只在本机。麦克风只在 `https://` 或 `localhost` 下可用。
 
 | 想改什么 | 改哪里 |
 | --- | --- |
