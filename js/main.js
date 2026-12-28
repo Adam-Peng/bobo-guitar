@@ -46,8 +46,8 @@ function show(where) {
 async function go(name, ...rest) {
   if (name === 'next') { const l = LESSONS[LESSONS.indexOf(rest[0]) + 1]; return go(...(l ? ['lesson', l] : ['home'])) }
   hub.start()
-  const silent = store.touchPlay || rest[1]?.listen
-  if (LISTENS.has(name) && !silent && !(await hub.openMic())) return show(['mic', name, ...rest])
+  const silent = store.touchPlay && name !== 'tuner' || rest[1]?.listen          // there is no tuning without a microphone
+  if (LISTENS.has(name) && !silent) { if (!(await hub.openMic())) return show(['mic', name, ...rest]); store.touchPlay = false }
   show([name, ...rest])
 }
 
@@ -58,6 +58,12 @@ function lastPlace() {
   if (p?.at === 'song') { const s = findSong(p.id); return s && p.mode ? ['song', s, p.mode, p] : null }
   return KEPT.has(p?.at) ? [p.at] : null
 }
+/** This very page again, with everything that has been played on it. */
+const here = () => ['lesson', 'song'].includes(place[0]) ? lastPlace() ?? place : place
+hub.useGuitar = () => { store.touchPlay = false; go(...here()) }
+/** Somebody should be heard right now. */
+const heeding = () => !!hub.listener && !store.touchPlay && !place[2]?.listen && place[0] !== 'mic'
+
 /** Browsers give sound and microphone only after a touch, so a page that listens opens behind one tap. */
 function back(target) {
   const [at, what, , last] = target, title = at === 'lesson' || at === 'song' ? tr(what.title) : { balloons: tr('气球', 'Balloons'), echo: tr('回声山谷', 'Echo Valley'), tuner: tr('调音', 'Tuner') }[at]
@@ -129,14 +135,14 @@ function micHelp(...then) {
     h('h2', elsewhere ? tr('请换到 Safari 或 Chrome 里打开', 'Please open me in Safari or Chrome') : again ? tr('还是听不到你的吉他', "I still can't hear your guitar") : tr('我听不到你的吉他', "I can't hear your guitar")),
     h('p', elsewhere ? tr('这个窗口在别的 app 里面，它不让网页使用麦克风，改设置也没有用。请把下面的网址放到 Safari 或 Chrome 里打开。', 'This window belongs to another app, and it gives pages no microphone. No setting changes that. Please open this address in Safari or Chrome:') : micTrouble()),
     elsewhere ? address : null,
-    h('div.row', button(tr('点屏幕来弹', 'Play on the screen'), () => { store.touchPlay = true; go(...wanted) }, { color: INK.sky, size: 16 }),
+    h('div.row', button(tr('没有吉他？点屏幕弹', 'No guitar? Tap the screen'), () => { store.touchPlay = true; go(...wanted) }, { color: INK.bone, ink: INK.text, size: 16 }),
       elsewhere ? copy : button(tr('再试一次', 'Try again'), retry, { ic: 'mic', size: 16 })))))
   return { el, start: () => hub.watchers.add(watch), stop: () => hub.watchers.delete(watch) }
 }
 
 // Sound starts with the first touch, and has to be woken after a phone call or a pause.
 let touched = false
-const wake = () => { hub.start(); voice.unlock(); if (!touched) { touched = true; navigator.storage?.persist?.()?.catch?.(() => {}) } }          // and the browser is asked not to clear our data
+const wake = () => { hub.start(); voice.unlock(); if (heeding() && hub.mic === 'granted' && !hub.hears) hub.openMic(); if (!touched) { touched = true; navigator.storage?.persist?.()?.catch?.(() => {}) } }          // and the browser is asked not to clear our data
 for (const e of ['pointerup', 'keydown']) window.addEventListener(e, wake, true)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { store.write(); store.copy(); voice.stop(); return }
@@ -147,16 +153,16 @@ window.addEventListener('pagehide', () => { store.write(); store.copy() })
 
 const paused = h('button.veil.paused', { onclick: wake, hidden: true }, h('span.card', icon('play'), h('b')))
 document.body.append(paused)
-// The microphone is open but dead silent: say so, but do not interrupt.
-const deaf = h('button.deaf', { onclick: () => show(['mic', ...(lastPlace() ?? place)]), hidden: true }, icon('mic'), h('span'))
+// The microphone is open but dead silent, or was taken away: say so, but do not interrupt.
+const deaf = h('button.deaf', { onclick: async () => { if (hub.dead || !(await hub.openMic())) show(['mic', ...here()]) }, hidden: true }, icon('mic'), h('span'))
 let quietSince = 0
 setInterval(() => {
   const off = !!hub.listener && !hub.running
   quietSince = off ? quietSince || performance.now() : 0
   const show = off && performance.now() - quietSince > 700
-  const mute = !!hub.listener && hub.dead && !store.touchPlay && place[0] !== 'mic'
+  const mute = heeding() && (hub.dead || !hub.hears)
   if (mute && deaf.parentNode !== now.el) now.el.append(deaf)
-  if (deaf.hidden === mute) { deaf.hidden = !mute; deaf.lastChild.textContent = tr('麦克风没有声音，点这里看看', 'The microphone is silent. Tap here') }
+  if (deaf.hidden === mute) { deaf.hidden = !mute; deaf.lastChild.textContent = hub.dead ? tr('麦克风没有声音，点这里看看', 'The microphone is silent. Tap here') : tr('麦克风断开了，点这里接着听', 'The microphone was switched off. Tap here') }
   if (paused.hidden === show) { paused.hidden = !show; paused.querySelector('b').textContent = tr('点一下，继续弹', 'Tap to go on') }
 }, 300)
 

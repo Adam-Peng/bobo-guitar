@@ -40,8 +40,8 @@ export function lesson(l, go, last = null) {
       case 'talk': return talk(s.pages, () => advance())
       case 'fingers': return fingerGame(advance)
       case 'tune': return tuner(true, () => advance())
-      case 'meet': return meet(noteCue(s.spot), played)
-      case 'meetChord': return meet(chordCue(CHORDS[s.chord]), played)
+      case 'meet': return meet(noteCue(s.spot), played, resume)
+      case 'meetChord': return meet(chordCue(CHORDS[s.chord]), played, resume)
       case 'play': return new PlayStage({ chart: new Chart(s.text), bpm: 84, mode: { wait: true }, resume }, played)
       case 'song': return new PlayStage({ ...songPiece(findSong(s.song)), mode: { wait: true }, resume }, x => { store.finishSong(s.song, x.stars); played(x) })
       case 'balloons': return balloonGame(s.notes, 45, () => advance(3))
@@ -77,7 +77,7 @@ function talk(pages, done) {
 }
 
 /** A new note or chord: Bobo plays it, then the child plays it a few times. */
-function meet(cue, done) {
+function meet(cue, done, resume) {
   const clock = timers(), neck = new Neck(), friend = bobo(54), el = h('div.stage')
   let stage = null
   const ring = () => { hub.play(cue); neck.set({ sounding: cue.spots, plucked: hub.now() }) }
@@ -85,7 +85,7 @@ function meet(cue, done) {
   const text = s ? (n => `${n}:2 ${n}:2 ${n} ${n} ${n}:2`)(letterOf(s.midi).replace('♯', '#') + octaveOf(s.midi)) : Array(4).fill(`(${c.id}):2`).join(' ')
   function begin() {
     clock.clear(); voice.stop(); hub.silence()
-    stage = new PlayStage({ chart: new Chart(text), bpm: 80, mode: { wait: true } }, done)
+    stage = new PlayStage({ chart: new Chart(text), bpm: 80, mode: { wait: true }, resume }, done)
     el.replaceWith(stage.el); stage.el.classList.add('enter'); stage.start()
   }
   neck.set({ target: cue })
@@ -94,7 +94,7 @@ function meet(cue, done) {
   const watch = () => { friend.mood = voice.speaking ? 'happy' : 'idle'; clock.after(0.15, watch) }
   return {
     el,
-    start() { watch(); clock.after(0.5, () => { if (AUTO) return begin(); ring(); clock.after(1.6, () => voice.say(describe(cue))) }) },
+    start() { if (resume?.length) return begin(); watch(); clock.after(0.5, () => { if (AUTO) return begin(); ring(); clock.after(1.6, () => voice.say(describe(cue))) }) },
     stop() { clock.clear(); voice.stop(); stage?.stop() },
   }
 }

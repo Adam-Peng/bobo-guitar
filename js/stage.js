@@ -20,7 +20,9 @@ export function listening(isOn) {
   })
   return el
 }
-export const hearing = () => hub.mic === 'granted' && hub.running && !store.touchPlay
+export const hearing = () => hub.mic === 'granted' && hub.hears && hub.running && !store.touchPlay
+/** The ear, or, while the screen is played instead of a guitar, the way back to listening: nobody should strum unheard and wonder why. */
+export const ear = isOn => store.touchPlay ? button(tr('改用吉他弹', 'Use my guitar'), () => hub.useGuitar?.(), { ic: 'mic', color: INK.leaf, size: 13, pad: 14 }) : listening(isOn)
 
 export class PlayStage {
   constructor(opts, done) {
@@ -30,7 +32,7 @@ export class PlayStage {
     this.said = h('div.said')
     this.skip = button(tr('先跳过', 'Skip'), () => s.skip(), { color: INK.bone, ink: INK.text, size: 13, pad: 14 })
     this.hear = button(tr('听一下', 'Hear it'), () => s.demo(), { ic: 'speaker', color: INK.sky, size: 13, pad: 14 })
-    this.bar = h('div.bar', this.said, this.skip, this.hear, listening(() => hearing() && s.running && !s.listening && !s.demoing))
+    this.bar = h('div.bar', this.said, this.skip, this.hear, ear(() => hearing() && s.running && !s.listening && !s.demoing))
     this.el = h('div.stage', this.road, this.bar, this.neck.el)
     this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0
     s.onChange = () => this.update()

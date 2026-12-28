@@ -40,6 +40,8 @@ class AudioHub {
   session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type } catch { /* not supported */ } }
 
   get running() { return this.ctx?.state === 'running' }
+  /** Is there really a microphone at the other end? It can be taken away at any moment. */
+  get hears() { return !!(this.robot ? this.tap : this.stream?.active) }
 
   /** Where the permission stands, without asking for it. */
   async checkMic() {
@@ -58,7 +60,7 @@ class AudioHub {
 
   /** Opens the microphone; the browser may ask first. */
   openMic() {
-    if (this.stream?.active || (this.robot && this.tap)) return Promise.resolve(true)
+    if (this.hears) return Promise.resolve(true)
     return this.opening ??= this.open().finally(() => { this.opening = null })
   }
   async open() {

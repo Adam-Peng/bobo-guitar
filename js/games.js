@@ -3,7 +3,7 @@ import { OPEN, letterOf, firstPosition, noteCue } from './music.js'
 import { INK, FINGER, mix, alpha, h, view, button, round, badge, canvas, icon, timers, animate, pill, px } from './ui.js'
 import { bobo, sparkle, drawHand, BONES, oval, poly, write, grad, pick, box, drawBobo } from './art.js'
 import { Neck, THICK } from './neck.js'
-import { listening, hearing, AUTO } from './stage.js'
+import { ear, listening, hearing, AUTO } from './stage.js'
 import { store, tr } from './store.js'
 import { whereIs, TUNING, fingerName } from './lines.js'
 import { hub } from './audio.js'
@@ -107,7 +107,7 @@ export function balloonGame(notes, seconds, done, { inset = false } = {}) {
     clock.after(0.25, run)
   }
   return {
-    el: h('div.balloons' + (inset ? '.inset' : ''), h('div.top', h('div.pill.score', icon('balloon', { color: INK.coral }), count), h('div.time', left), hint, listening(() => hearing() && !over)), sky, neck.el),
+    el: h('div.balloons' + (inset ? '.inset' : ''), h('div.top', h('div.pill.score', icon('balloon', { color: INK.coral }), count), h('div.time', left), hint, ear(() => hearing() && !over)), sky, neck.el),
     start() { began = secs(); hub.listen(id, true, e => { const b = lowest(); if (e.kind === 'right' && b) pop(b.spot.midi); if (e.kind === 'wrong') pop(e.midi) }); spawn(); run() },
     stop() { clock.clear(); if (began) store.practised(Math.min(seconds, secs() - began)); began = 0; hub.leave(id) },
   }
@@ -166,7 +166,7 @@ export function echoGame(notes, rounds, done) {
   }
   function miss() { friend.mood = 'thinking'; if (++slips >= 2) peek = true; if (slips >= 4) begin(); else look() }
   return {
-    el: h('div.echo', h('div.card.top', h('div.who', friend, stars), h('div.what', title, row), h('div.side', no, h('div.row', again, eye, listening(() => hearing() && mine)), rounds ? null : button(tr('不玩了', 'Finish'), () => done(roundNo - 1), { color: INK.bone, ink: INK.text, size: 13, pad: 14 }))), neck.el),
+    el: h('div.echo', h('div.card.top', h('div.who', friend, stars), h('div.what', title, row), h('div.side', no, h('div.row', again, eye, ear(() => hearing() && mine)), rounds ? null : button(tr('不玩了', 'Finish'), () => done(roundNo - 1), { color: INK.bone, ink: INK.text, size: 13, pad: 14 }))), neck.el),
     start() { began = hub.now(); hub.listen(id, true, e => { if (!mine || at >= phrase.length) return; if (e.kind === 'right') hit(); else if (e.kind === 'wrong') miss() }); newRound() },
     stop() { clock.clear(); if (began) store.practised(hub.now() - began); began = 0; hub.leave(id) },
   }
@@ -228,7 +228,7 @@ export function tuner(guided, done) {
   }
   look()
   return {
-    el: h('div.tuner', h('div.card.dial', friend, h('div.what', text, gauge), listening(() => hub.mic === 'granted' && hub.running)), h('div.card', row),
+    el: h('div.tuner', h('div.card.dial', friend, h('div.what', text, gauge), listening(() => hub.mic === 'granted' && hub.hears && hub.running)), h('div.card', row),
       h('div.row', button(tr('听准的音', 'Hear the note'), () => { hub.playMidi(OPEN[t.string]); quiet = secs() + 3.6 }, { ic: 'speaker', color: INK.sky, size: 16 }), h('div.gap'), help, finish)),
     start() { hub.listen(id, true, () => {}); if (AUTO) return void clock.after(0.4, done); if (guided) voice.say(TUNING); hub.tune(OPEN[t.string], heard); follow() },
     stop() { clock.clear(); voice.stop(); hub.tune(null, null); hub.leave(id) },

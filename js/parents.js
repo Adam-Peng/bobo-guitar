@@ -55,7 +55,7 @@ export function parents(go, redraw) {
       row(tr('肤色', 'Skin tone'), h('div.skins', SKINS.map((s, i) => h('button' + (store.skin === i ? '.on' : ''), { label: String(i + 1), style: { background: s[0] }, onclick: () => { store.skin = i; redraw() } })))),
       toggle(tr('左手琴', 'Left-handed guitar'), 'lefty'), toggle(tr('细弦画在上面（和六线谱一样）', 'Thin string on top (like printed tab)'), 'thinOnTop'),
       toggle(tr('拨拨念出提示', 'Bobo reads aloud'), 'voiceOn'), toggle(tr('戴着耳机弹（跟拍时放出旋律）', 'Playing with headphones (adds the tune when in time)'), 'headphones'),
-      toggle(tr('手边没有吉他：点屏幕上的弦来弹', 'No guitar at hand: play by touching the strings'), 'touchPlay'), toggle(tr('打开全部课程', 'Unlock every lesson'), 'unlockAll'),
+      toggle(tr('手边没有吉他：这次先点屏幕上的弦来弹', 'No guitar at hand: tap the strings on the screen, just for now'), 'touchPlay'), toggle(tr('打开全部课程', 'Unlock every lesson'), 'unlockAll'),
       hub.mic === 'denied' ? row(tr('麦克风没有打开', 'The microphone is off'), button(tr('去打开', 'Turn it on'), () => go('mic'), { size: 13, pad: 14 })) : null,
       row(tr('断网也能用', 'Works offline'), offline),
       canInstall() ? row(tr('放到桌面，全屏打开', 'Home Screen, full screen'), button(tr('怎么放', 'How'), () => go('install'), { size: 13, pad: 14 })) : null,

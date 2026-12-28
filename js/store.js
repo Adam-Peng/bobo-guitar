@@ -5,7 +5,7 @@ import { LESSONS } from './course.js'
 
 const KEY = 'bobo' + (/[?&]as=(\w+)/.exec(globalThis.location?.search)?.[1] ?? '')       // ?as=2 keeps a test apart from the real progress
 const fresh = () => ({
-  name: '', language: null, welcomed: false, lefty: false, thinOnTop: false, usesPick: true, voiceOn: true, touchPlay: false, unlockAll: false, skin: 1, headphones: false,
+  name: '', language: null, welcomed: false, lefty: false, thinOnTop: false, usesPick: true, voiceOn: true, unlockAll: false, skin: 1, headphones: false,
   lessonStars: {}, songStars: {}, notes: {}, seconds: {}, best: {}, delay: null, place: null, cleared: 0,
 })
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -25,13 +25,17 @@ class Store {
     let first = null
     try { first = JSON.parse(localStorage.getItem(KEY)) } catch { /* unreadable, or a private window */ }
     if (first) Object.assign(this.saved, first)
+    delete this.saved.touchPlay          // was saved once, and left a guitar unheard for good
     this.empty = !first
     this.ready = globalThis.indexedDB ? second.read().then(x => { if (x) { this.merge(x); this.empty = false } }) : Promise.resolve()
     // Another open tab has saved something.
     globalThis.addEventListener?.('storage', e => { if (e.key === KEY && e.newValue) try { this.merge(JSON.parse(e.newValue), true, false) } catch { /* not ours */ } })
-    for (const k of ['place', 'name', 'welcomed', 'lefty', 'thinOnTop', 'usesPick', 'voiceOn', 'touchPlay', 'unlockAll', 'skin', 'headphones', 'delay'])
+    for (const k of ['place', 'name', 'welcomed', 'lefty', 'thinOnTop', 'usesPick', 'voiceOn', 'unlockAll', 'skin', 'headphones', 'delay'])
       Object.defineProperty(this, k, { get: () => this.saved[k], set: v => this.change(s => { s[k] = v }) })
   }
+  /** Playing by touching the screen counts only until the page is opened again: with a guitar at hand Bobo has to listen. */
+  get touchPlay() { return !!this.touching }
+  set touchPlay(on) { this.touching = !!on; for (const w of this.watchers) w() }
   change(edit) {
     edit(this.saved)
     this.pending ??= Promise.resolve().then(() => this.write())          // all changes of one moment together
