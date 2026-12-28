@@ -1,0 +1,36 @@
+# 拨拨吉他 · 网页版
+
+App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 JavaScript，没有框架，也不用编译。先做英文版：默认英文，中文在家长页的设置里；桌面上的名字是 Bobo Guitar。
+
+    python3 Tools/serve.py        # 然后打开 http://localhost:5190
+
+麦克风只在 `https://` 或 `localhost` 下可用。放到网上时上传整个 `web/`，`test/` 可以不传。
+
+| 想改什么 | 改哪里 |
+| --- | --- |
+| 歌曲、课程 | App 里的 `Core/Songs.swift`、`Core/Course.swift`，再运行 `python3 Tools/web_data.py` |
+| 拨拨的录音 | `python3 Tools/voice/import.py <wav 文件夹>`，同时放进 app 和网页 |
+| 调音 | `js/tuning.js`（只在网页版；慢而准的测法和「准不准」的判断） |
+| 听音 | `js/ear.js`（和 `GuitarEar.swift` 同一套；`follow` 是网页版独有的跟拍听法） |
+| 弹奏规则 | `js/session.js` |
+| 画面 | `js/neck.js` 指板，`js/stage.js` 弹奏，`js/home.js` 地图，`js/art.js` 图画，`style.css` 样式 |
+
+新增 js 文件时，也要写进 `sw.js` 的清单，断网时才能用。
+
+## 数据、离线、安装
+
+- 没有后端。进度只在本机，存两份：localStorage（每次改动立刻写）和 IndexedDB（随后写）。读回来时只往多的方向合并，丢一份、旧备份、同时开两个标签页都不会让进度变少；只有「清除进度」会真的清掉。
+- `store.place` 记住上次的页面；课程和歌曲连第几步、第几个音都记住。要听琴的页面先出现「欢迎回来」，点一下再继续，因为浏览器要点过才给声音和麦克风。
+- 装到桌面后全屏打开，断网能用（`manifest.webmanifest`、`sw.js`）。只有放在自己的 https 网址上才行，Claude artifact 里不行。
+- iPad 上桌面图标和 Safari 各存各的进度；Safari 会清掉七天没打开的网站的数据，所以要从桌面图标打开。换设备用「备份进度」。
+
+## 检查
+
+- `test/compare.sh`：同样的声音放给 app 和网页两只耳朵，逐个比较回答。
+- `test/tuner.sh`：机器人照着调音器的提示拧弦，三种吉他、七种环境、1512 根弦，约一分钟。它只照屏幕上的话做，判准以后也一样。
+- `test/rooms.sh`：采样吉他弹完所有歌，放在十种环境里听（噪声、嗡嗡声、回声、说话、离得远……），最重要的是「弹对却判错」要接近 0。可以只跑几种：`rooms.sh quiet talking`。
+- `test/speech.js`：只有人说话时，不能当成在弹琴。
+- 真页面里调音：在浏览器控制台运行 `(await import('/test/pegs.js')).start([-180, 90, -60, 140, -25, 40])`，约 50 秒后看 `window.pegs`：`over` 要是 true，`cents` 是每根弦真正还差多少，六个都该在 5 以内。离线测试漏掉过的毛病是在这里发现的。
+- `test/course.sh`：机器人在虚拟时钟上弹完全部课程和歌曲，约半分钟。
+- 浏览器打开 `/test/robots.html`：八个页面同时把课程真的走一遍，约三分钟。`?only=cake&do=tempo` 只跑一首。
+- 网址参数：`?robot` 自己弹，`?auto` 不等人，`?open=lesson:buns` 或 `?open=song:star:0.75` 直接打开，`?set=lefty,!voiceOn` 改设置，`?as=2` 不碰真正的进度，`?nosw` 不用离线缓存。

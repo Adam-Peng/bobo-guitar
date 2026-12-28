@@ -1,0 +1,9 @@
+{
+  "name": "Bobo Guitar", "short_name": "Bobo Guitar", "description": "Learn guitar with Bobo the pick", "lang": "en",
+  "id": "./", "start_url": "./", "scope": "./", "display": "fullscreen", "display_override": ["fullscreen", "standalone"], "categories": ["education", "music", "kids"], "orientation": "any", "background_color": "#9EDBF2", "theme_color": "#9EDBF2",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

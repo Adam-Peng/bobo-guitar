@@ -1,0 +1,36 @@
+// The listening itself, away from the drawing, so neither can hold up the other.
+import { GuitarEar } from './ear.js'
+import { ClickFinder } from './echo.js'
+import { StringMeter } from './tuning.js'
+
+let ear = null, clicks = null, rate = 48000, seq = 0, base = 0, processed = 0, wanted = null, plan = null, strict = true
+let level = 0, pitch = 0, clarity = 0, steps = 0, meter = null, tuning = null
+
+function start(sampleRate) {
+  rate = sampleRate; processed = 0
+  ear = new GuitarEar(rate)
+  ear.decomposer.warmUp()
+  ear.strict = strict
+  if (plan) ear.follow(plan); else ear.setExpect(wanted)
+  clicks = new ClickFinder(rate)
+  meter = new StringMeter(ear.sampleRate)
+  ear.onEvent = e => postMessage({ heard: e.heard, at: base + e.time, id: e.id, seq })
+  ear.onPitch = (p, c) => { pitch = p; clarity = c }
+  ear.onLevel = l => { level = Math.max(l, level * 0.8); if (++steps % 4 === 0) postMessage({ level, pitch, clarity, ...(tuning && { tuned: tuning, reading: meter.read(ear.recent(8192, ear.total), tuning), loud: ear.levels[ear.levels.length - 1] }) }) }
+}
+function sound({ data: { frame, data } }) {
+  if (!ear) return
+  ear.base = base = (frame - processed) / rate          // the ear counts what it heard; the audio clock also counts gaps
+  processed += data.length
+  clicks.feed(frame / rate, data)
+  ear.process(data)
+}
+onmessage = ({ data: m }) => {
+  if (m.start) start(m.start)
+  if (m.port) m.port.onmessage = sound
+  if ('strict' in m) { strict = m.strict; if (ear) ear.strict = strict }
+  if (m.flush) ear?.flush()
+  if ('tune' in m) tuning = m.tune          // the string to measure, as a midi number
+  if ('expect' in m) { seq = m.seq; wanted = m.expect; plan = m.plan ?? null; ear?.follow(plan); ear?.setExpect(wanted) }
+  if (m.clicks) clicks?.expect(m.clicks, delay => postMessage({ delay }))
+}
