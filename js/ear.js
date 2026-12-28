@@ -1,4 +1,5 @@
-// Listens to a guitar. A faithful port of BoboGuitar/Core/GuitarEar.swift; test/compare.sh checks the two against each other.
+// Listens to a guitar. Single notes are judged exactly as in BoboGuitar/Core/GuitarEar.swift (test/compare.sh checks that);
+// chords are judged in a newer way, which also works in a noisy room or far from the microphone (test/chords.sh).
 //
 // Every pluck is found by its attack, then judged two ways: a period detector (YIN) that is fast and exact for a single
 // string, and a harmonic decomposition that still works while older strings ring on. It is deliberately quick to say
@@ -71,6 +72,7 @@ export class GuitarEar {
     this.shape = { spread: 9, swell: 9, stir: 9, attack: 0 }
     this.attackFlux = 0; this.early = 0; this.late = 0; this.stirs = []
     this.steady = []; this.ticks = 0; this.ringing = new Map(); this.strummed = -1e9
+    this.goesOn = false; this.lack = undefined; this.lacks = 0                    // the chord string that rings open, and for how many looks in a row
     this.plan = null; this.base = 0; this.due = []; this.target = null
   }
 
@@ -174,6 +176,7 @@ export class GuitarEar {
     const quiet = this.expect?.chord ? 0.18 : 0.085
     if (!(at - this.lastOnset > quiet * this.sampleRate) || (!this.plan && at < this.expectSince - HOP * 3)) return
     this.lastOnset = this.attack = at
+    this.goesOn = this.onset !== null                       // more strings of a strum that is still being judged
 
     // A plucked string jumps in loudness within a few hops; a voice swells.
     const earlier = this.levels.slice(0, -4).slice(-4)
@@ -184,7 +187,7 @@ export class GuitarEar {
     // How restless the room is without the string. Only an even hiss counts; talking comes and goes, and must not lower the bar.
     const part = q => sorted[Math.floor(sorted.length * q)]
     this.ambient = part(0.8) < 1.7 * part(0.2) ? Math.max(0, part(0.2) - 0.012) : 0
-    this.early = 0; this.late = 0; this.stirs = []
+    this.early = 0; this.late = 0; this.stirs = []; this.lack = undefined; this.lacks = 0
     this.readings = []; this.steady = []
     this.before = this.recent(SHORT, at)
     this.beforeNotes = null
@@ -284,26 +287,34 @@ export class GuitarEar {
     if (elapsed >= 0.32) this.finish({ kind: 'unclear' })
   }
 
-  /** The strings of a chord beat against each other, which looks like another strum. A real one is louder than what still rings, or has a clear attack. */
-  isEcho() {
-    if (this.onset - this.strummed > 4 * this.sampleRate) return false
-    const b = this.before, n = Math.floor(0.03 * this.sampleRate); let e = 0
-    for (let i = b.length - n; i < b.length; i++) e += b[i] * b[i]
-    return this.attackFlux < 0.08 && Math.max(this.early, this.late) < 1.2 * Math.sqrt(e / n)          // the first string of a strum may be soft
+  /** The strings of a chord beat against each other, which looks like another strum. A real one makes the chord louder than it still rang. */
+  isEcho(chord) {
+    const since = (this.onset - this.strummed) / this.sampleRate
+    if (since < 0.35) return true                                       // the last strings of a slow strum
+    if (this.goesOn || since > 4) return false
+    const loud = end => this.decomposer.loudness(chord, this.recent(SHORT, end))
+    return loud(this.total) < 1.25 * Math.min(loud(this.onset), loud(this.onset - SHORT / 2))
   }
 
   judgeChord(chord, elapsed) {
     if (elapsed < 0.16) return
-    if (!this.plan && this.isEcho()) return this.drop()
+    if (!this.plan && this.isEcho(chord)) return this.drop()
+    if (elapsed > 0.28 && this.ticks++ % 2) return
     const v = this.decomposer.check(chord, this.recent(Math.min(LONG, this.total - this.onset - 64), this.total))
-    if (v.score > 0.62 && !v.missing) return this.finish({ kind: 'right', cents: 0 })
-    if (elapsed >= 0.26) {
-      // Talking near the guitar is not a badly pressed chord: say nothing about it.
-      if (this.strict && (this.shape.stir > 0.055 || this.shape.swell > 1.4)) return this.drop()
-      if (v.score > 0.5 && v.missing) return this.finish({ kind: 'missing', spot: v.missing })
-      // A hazier strum still counts, if every pressed note is in it; Em would otherwise pass for C.
-      this.finish(v.score > 0.55 && v.faintest > 0.07 ? { kind: 'right', cents: 0 } : { kind: 'unclear' })
-    }
+    if (v.slipped?.string !== this.lack) { this.lack = v.slipped?.string; this.lacks = 0 }
+    this.lacks++
+    const fits = v.score > 0.55 && v.stray < 0.3
+    if (fits && v.doubt < 0 && v.unheard === 0) return this.finish({ kind: 'right', cents: 0 })
+    if (elapsed < 0.26) return                                          // the last strings of a slow strum may still be on their way
+    const clear = v.unheard === 0 && v.stray < 0.01 && v.score > 0.65
+    // One string of a big chord may be too soft to hear. Of three strings all must be there, or a voice could pass for them.
+    const there = chord.spots.length > 3 ? v.faint <= 1 : v.unheard === 0
+    if (fits && v.doubt < (clear ? 0.025 : 0.012) && there) return this.finish({ kind: 'right', cents: 0 })
+    // Talking near the guitar is not a badly pressed chord: say nothing about it.
+    const talk = this.strict && (this.shape.stir > 0.055 || this.shape.swell > 1.4)
+    if (!talk && v.score > 0.45 && v.doubt > 0.03 && v.slipped && this.lacks >= 6) return this.finish({ kind: 'missing', spot: v.slipped })
+    if (elapsed < 0.42) return                                          // noise comes and goes, the strings stay
+    if (talk) this.drop(); else this.finish({ kind: 'unclear' })
   }
 
   /** A very soft pluck, or a finger put down on a ringing string, has no attack to find.
@@ -463,12 +474,31 @@ export class Decomposer {
     return made
   }
 
+  /** The part of the spectrum where the strings are. `clean` takes away the room's hiss, which is what lies between the strings' lines. */
+  spectrum(x, clean) {
+    const { lo, hi } = this, all = this.fft.magnitudes(x), out = all.slice(lo, hi)
+    if (!clean) return out
+    const hiss = []                                                     // a low quantile of the neighbourhood, on a coarse grid
+    for (let c = lo; c < hi + 16; c += 16) { const near = all.slice(Math.max(4, c - 40), c + 40).sort(); hiss.push(2.5 * near[Math.floor(near.length * 0.3)]) }
+    for (let i = 0; i < out.length; i++) { const k = i >> 4, h = hiss[k] + (hiss[k + 1] - hiss[k]) * (i / 16 - k); out[i] = Math.sqrt(Math.max(0, out[i] ** 2 - h * h)) }
+    return out
+  }
+  /** How loud the notes of a chord are in x, whatever else there is. */
+  loudness(chord, x) {
+    const mags = this.spectrum(x, true), lines = new Set()
+    for (const s of chord.spots) for (let h = 1; h <= 8; h++) { const b = Math.round(hzOf(s.midi) * h * Math.sqrt(1 + 6e-5 * h * h) / this.sr * this.n) - this.lo; for (let i = b - 3; i <= b + 3; i++) lines.add(i) }
+    let e = 0
+    for (const i of lines) e += mags[i] ?? 0
+    return e
+  }
+
   /** How strongly each guitar note sounds in x. */
-  activations(x) {
-    if (x.length < 1600) return new Float32Array(NOTES)
+  activations(x) { return x.length < 1600 ? new Float32Array(NOTES) : this.explain(x, false).notes }
+
+  explain(x, clean) {
     const { key, t, first, last, gram, bins, atoms } = this.templates(x.length)
-    const mags = this.fft.magnitudes(x.subarray(x.length - key)), top = new Float32Array(atoms), v = new Float32Array(bins)
-    for (let i = 0; i < bins; i++) v[i] = Math.sqrt(mags[this.lo + i] / key)      // compress, so quiet strings still count
+    const mags = this.spectrum(x.subarray(x.length - key), clean), top = new Float32Array(atoms), v = new Float32Array(bins)
+    for (let i = 0; i < bins; i++) v[i] = Math.sqrt(mags[i] / key)      // compress, so quiet strings still count
     for (let a = 0; a < atoms; a++) { let s = 0; for (let i = first[a], r = a * bins; i < last[a]; i++) s += t[r + i] * v[i]; top[a] = s }
     let a = Float32Array.from(top), next = new Float32Array(atoms)
     for (let round = 0; round < 45; round++) {
@@ -480,24 +510,48 @@ export class Decomposer {
       }
       [a, next] = [next, a]
     }
-    return Float32Array.from({ length: NOTES }, (_, m) => a[m * 3] + a[m * 3 + 1] + a[m * 3 + 2])
+    return { notes: Float32Array.from({ length: NOTES }, (_, m) => a[m * 3] + a[m * 3 + 1] + a[m * 3 + 2]), v, top, gram, atoms }
   }
 
-  /** Does the strum contain this chord? Also names a finger whose string rang open or stayed silent. */
+  /** How much of the sound stays unexplained, 0 to 1, if only these notes were played. */
+  rest({ v, top, gram, atoms }, notes) {
+    const id = notes.flatMap(m => [0, 1, 2].map(k => (m - LOW) * 3 + k)), n = id.length, g = new Float64Array(n * n), t = id.map(i => top[i])
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) g[i * n + j] = gram[id[i] * atoms + id[j]]
+    let a = Float64Array.from(t), next = new Float64Array(n), all = 1e-9
+    const down = i => { let s = 0; for (let j = 0; j < n; j++) s += g[i * n + j] * a[j]; return s }
+    for (let round = 0; round < 30; round++) { for (let i = 0; i < n; i++) next[i] = a[i] * t[i] / (down(i) + 1e-6); [a, next] = [next, a] }
+    for (const x of v) all += x * x
+    let left = all
+    for (let i = 0; i < n; i++) left += a[i] * (down(i) - 2 * t[i])
+    return left / all
+  }
+
+  /**
+   * Does the strum contain this chord? `score` is the share of the sound that belongs to it. `doubt` is how much better the
+   * sound would be explained with one of its strings at another fret; `slipped` is that string if it is a pressed one that
+   * rang open. This tells right from wrong on dull and bright guitars alike, in a quiet room as in a noisy one. `stray` is how
+   * much another fret outdoes the right one; `unheard` and `faint` count the strings that are (nearly) silent.
+   */
   check(chord, window) {
-    const a = this.activations(window), wanted = new Set(chord.spots.map(s => s.midi)), allowed = new Set(wanted)
+    const heard = this.explain(window, true), a = heard.notes, wanted = new Set(chord.spots.map(s => s.midi)), allowed = new Set(wanted)
     // Upper partials of real strings leak into their octave and fifth; do not count those as foreign notes.
     for (const m of wanted) for (const d of [12, 19, 24, -12]) allowed.add(m + d)
     let inside = 0, all = 1e-6
     a.forEach((v, i) => { all += v; if (allowed.has(i + LOW)) inside += v })
-    const at = m => m >= LOW && m <= HIGH ? a[m - LOW] : 0
-    const top = maxOf(a), fretted = chord.spots.filter(s => s.fret > 0)
-    let missing = null, worst = 0
-    for (const s of fretted) {
-      const mine = at(s.midi), open = at(OPEN[s.string])
-      if (!wanted.has(OPEN[s.string]) && open > 0.16 * top && open > mine * 1.3 && open - mine > worst) { worst = open - mine; missing = s }
+    const top = Math.max(maxOf(a), 1e-6), at = m => a[m - LOW] / top, asked = this.rest(heard, [...wanted])
+    let least = Infinity, slipped = null, stray = 0, unheard = 0, faint = 0
+    for (const s of chord.spots) {
+      const mine = at(s.midi), open = OPEN[s.string]
+      if (mine < 0.12) unheard++
+      if (mine < 0.08) faint++
+      for (let m = open; m < open + 5; m++) if (!wanted.has(m)) {
+        // On bright strings an overtone of the chord can outdo the note itself, so it is suspicious only in the place of a silent string.
+        if (mine < 0.12 || !allowed.has(m)) stray = Math.max(stray, at(m) - mine)
+        if (s.fret > 0 && m !== open) continue                           // a finger slips off, it seldom presses the wrong fret
+        const rest = this.rest(heard, chord.spots.map(q => q === s ? m : q.midi))
+        if (rest < least) { least = rest; slipped = s.fret > 0 ? s : null }
+      }
     }
-    const faintest = fretted.length ? minOf(fretted.map(s => at(s.midi))) : top
-    return { score: inside / all, missing, faintest: faintest / Math.max(top, 1e-6) }
+    return { score: inside / all, doubt: asked - least, slipped, stray, unheard, faint }
   }
 }

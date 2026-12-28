@@ -12,7 +12,7 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 | 拨拨的录音 | `python3 Tools/voice/import.py <wav 文件夹>`，同时放进 app 和网页 |
 | 调音 | `js/tuning.js`（只在网页版；慢而准的测法和「准不准」的判断） |
 | 用吉他翻页 | `js/signals.js` 听（空弦、敲两下），`js/remote.js` 找到对应的按钮；按钮上写 `pluck: 1`、`knock: true` 就有小标记，也能被弹到 |
-| 听音 | `js/ear.js`（和 `GuitarEar.swift` 同一套；`follow` 是网页版独有的跟拍听法） |
+| 听音 | `js/ear.js`（单音和 `GuitarEar.swift` 同一套；和弦、`follow` 跟拍是网页版独有的听法） |
 | 弹奏规则 | `js/session.js` |
 | 画面 | `js/neck.js` 指板，`js/stage.js` 弹奏，`js/home.js` 地图，`js/art.js` 图画，`style.css` 样式 |
 
@@ -31,7 +31,8 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 
 ## 检查
 
-- `test/compare.sh`：同样的声音放给 app 和网页两只耳朵，逐个比较回答。
+- `test/compare.sh`：同样的声音放给 app 和网页两只耳朵，逐个比较回答。单音要 100 % 一样；和弦不一样是对的（网页版听得更好）。
+- `test/chords.sh`：采样吉他扫和弦，十种环境，一分钟内：按对、有根弦没扫到、少按一根手指、弹成别的和弦，扫得快慢不同。「blamed」（按对却被说某根手指没按好）要接近 0。`CHORDS=<文件夹>` 留住声音下次直接用，`GUITARS="synth clean jazz"` 换吉他，`EAR=<另一个 ear.js>` 比较两个版本。`test/chordtalk.js`：只有人说话时，不能当成和弦。
 - `test/tuner.sh`：机器人照着调音器的提示拧弦，三种吉他、七种环境、1512 根弦，约一分钟。它只照屏幕上的话做，判准以后也一样。
 - `test/rooms.sh`：采样吉他弹完所有歌，放在十种环境里听（噪声、嗡嗡声、回声、说话、离得远……），最重要的是「弹对却判错」要接近 0。可以只跑几种：`rooms.sh quiet talking`。
 - `test/speech.js`：只有人说话时，不能当成在弹琴。
