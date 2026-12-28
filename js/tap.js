@@ -18,4 +18,4 @@ class Tap extends AudioWorkletProcessor {
     return true
   }
 }
-registerProcessor('tap', Tap)
+try { registerProcessor('tap', Tap) } catch { /* a second try found it already here */ }

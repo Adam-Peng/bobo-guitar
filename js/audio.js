@@ -12,6 +12,7 @@ class AudioHub {
     this.notes = new Map(); this.voices = new Set(); this.watchers = new Set()
     this.listener = null; this.onHeard = null; this.seq = 0; this.wanted = null; this.strict = true; this.bias = null
     this.robot = null
+    this.dead = false                         // the microphone is open, but delivers nothing at all, not even hiss
   }
   changed() { for (const w of this.watchers) w() }
 
@@ -42,7 +43,16 @@ class AudioHub {
   /** Where the permission stands, without asking for it. */
   async checkMic() {
     if (this.robot) { await this.openMic(); return }
-    try { const p = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'denied') { this.mic = 'denied'; this.changed() } } catch { /* Safari and Firefox may not tell */ }
+    try {
+      const p = await navigator.permissions.query({ name: 'microphone' })
+      const look = () => {
+        if (p.state === 'denied') { this.mic = 'denied'; this.why = 'NotAllowedError' }
+        else if (this.mic === 'denied') { this.mic = 'unknown'; this.allowed = p.state === 'granted' }          // switched on in the settings meanwhile
+        this.changed()
+      }
+      p.onchange = look
+      if (p.state === 'denied') look()
+    } catch { /* Safari and Firefox may not tell */ }
   }
 
   /** Opens the microphone; the browser may ask first. */
@@ -79,17 +89,25 @@ class AudioHub {
       source.connect(tap)
       const mute = this.ctx.createGain(); mute.gain.value = 0          // some browsers only run what leads to the speaker
       tap.connect(mute).connect(this.ctx.destination)
-      this.mic = 'granted'
+      this.mic = 'granted'; this.dead = false
       await this.ctx.resume()
     } catch (e) {
       console.warn('Microphone:', e.name, e.message)
-      this.mic = 'denied'; this.why = e.name
+      this.mic = 'denied'; this.why = e.name; this.words = e.message
+      this.closeMic()          // half open is not open: the next try has to begin from the beginning
     }
     this.changed()
     return this.mic === 'granted'
   }
 
+  closeMic() {
+    for (const t of this.stream?.getTracks() ?? []) { t.onended = null; t.stop() }
+    this.source?.disconnect(); this.tap?.disconnect(); this.worker?.terminate()
+    this.stream = this.source = this.tap = this.worker = null; this.dead = false
+  }
+
   fromEar(m) {
+    if ('dead' in m && !this.robot) { this.dead = m.dead; this.changed() }
     if ('level' in m) { this.level = m.level; this.pitch = m.pitch; this.clarity = m.clarity }
     if (m.tuned && m.tuned === this.tuning) this.onTuned?.(m.reading, m.loud)
     if (m.heard && m.seq === this.seq) this.onHeard?.(m.heard, m.at, m.id)       // an answer to an earlier question is out of date

@@ -10,7 +10,7 @@ import { home, sheet } from './home.js'
 import { lesson } from './lesson.js'
 import { gamesMenu, arcade, tuner } from './games.js'
 import { songsPage, songPlay } from './songs-page.js'
-import { parents, install, canInstall } from './parents.js'
+import { parents, install, canInstall, installed } from './parents.js'
 
 const app = document.getElementById('app'), query = new URLSearchParams(location.search)
 let now = null, place = ['home']
@@ -71,7 +71,7 @@ function welcome() {
   let step = 0
   const box = h('div.what'), friend = bobo(150, 'happy'), next = () => { step++; draw() }
   // Saved first: on claude.ai the page starts again once the microphone is allowed.
-  async function allow() { store.welcomed = true; store.write(); hub.start(); await hub.openMic(); navigator.storage?.persist?.()?.catch?.(() => {}); show(['home']) }
+  async function allow() { store.welcomed = true; store.write(); hub.start(); const heard = await hub.openMic(); navigator.storage?.persist?.()?.catch?.(() => {}); show([heard ? 'home' : 'mic']) }
   function draw() {
     friend.mood = step === 1 ? 'listening' : 'happy'
     const name = h('input', { type: 'text', id: 'first-name', maxLength: 20, value: store.name, placeholder: tr('写在这里（可以不写）', 'Type here (optional)'), oninput: () => { store.name = name.value.trim() }, onkeydown: e => { if (e.key === 'Enter') next() } })
@@ -85,15 +85,51 @@ function welcome() {
   return { el }
 }
 
+/** Windows inside other apps (Claude, WeChat, Instagram…). Many refuse the microphone without ever asking, and no setting changes that. */
+const inside = () => { const ua = navigator.userAgent; return !!window.claude || !installed() && (/\bClaude\/|MicroMessenger|FBAN|FBAV|Instagram|; wv\)/.test(ua) || /AppleWebKit/.test(ua) && !/Safari\//.test(ua)) }
+
+/** Why nothing can be heard, and what to do about it on this very device. */
+function micTrouble() {
+  const ua = navigator.userAgent, apple = /iPhone|iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1, mac = /Macintosh/.test(ua) && !apple
+  if (!window.isSecureContext) return tr('这个网址不是 https 开头，浏览器不允许它使用麦克风。', 'Browsers allow the microphone only on addresses that begin with https.')
+  if (hub.mic === 'granted' && hub.dead) return tr('麦克风已经允许了，但是一点声音都没有传过来。请检查它有没有被静音、有没有选错，或者拔掉耳机再试。', 'The microphone is allowed, but no sound at all arrives from it. Please check that it is not muted and is the right one, or unplug the headphones and try again.')
+  if (hub.why === 'NotFoundError') return tr('没有找到麦克风。请检查这台设备有没有麦克风，或者有没有插好。', 'No microphone was found. Please check that this device has one and that it is plugged in.')
+  if (hub.why === 'NotReadableError' || hub.why === 'AbortError') return tr('麦克风正被别的 app 占用。请先关掉通话或录音的 app，再试一次。', 'Another app is using the microphone. Please close calls and recorders, then try again.')
+  if (hub.why !== 'NotAllowedError' && hub.why !== 'SecurityError') return tr(`麦克风没能启动（${hub.why || '?'}）。请关掉这个网页，重新打开再试。`, `The microphone did not start (${hub.why || '?'}). Please close this page, open it again and try once more.`)
+  if (/system/i.test(hub.words || '')) return mac ? tr('电脑没有把麦克风给这个浏览器。请打开「系统设置 → 隐私与安全性 → 麦克风」，打开这个浏览器，然后把浏览器完全退出再打开。', 'The computer keeps the microphone from this browser. Open System Settings → Privacy & Security → Microphone, switch this browser on, then quit the browser and open it again.')
+    : tr('这台设备没有把麦克风给浏览器。请在系统设置的麦克风权限里打开这个浏览器，再重新打开它。', "The device keeps the microphone from this browser. Switch this browser on in the device's microphone settings, then open it again.")
+  if (apple && installed()) return tr('请把拨拨吉他完全关掉再打开，问到麦克风时点「允许」。没有问的话，请到「设置」里找到 Safari 的「麦克风」，改成「询问」或「允许」。', 'Close Bobo Guitar completely, open it again, and tap “Allow” when it asks for the microphone. If it does not ask, open Settings, find Microphone under Safari, and choose “Ask” or “Allow”.')
+  if (apple) return tr('请点网址旁边的菜单，打开「网站设置」，把「麦克风」改成「允许」，再点「再试一次」。', 'Tap the menu beside the address, open Website Settings, set Microphone to “Allow”, then tap “Try again”.')
+  return tr('请点网址左边的小图标，把「麦克风」打开，再点「再试一次」。', 'Click the small icon to the left of the address, switch Microphone on, then choose “Try again”.')
+}
+
 /** The microphone was refused, or is not there. */
+let tried = false
 function micHelp(...then) {
-  const wanted = then.length ? then : ['home']
-  const how = !window.isSecureContext ? tr('这个网址不是 https 开头，浏览器不允许它使用麦克风。', 'Browsers allow the microphone only on addresses that begin with https.')
-    : hub.why === 'NotFoundError' ? tr('没有找到麦克风。请检查这台设备有没有麦克风，或者有没有插好。', 'No microphone was found. Please check that this device has one and that it is plugged in.')
-    : window.claude ? tr('如果现在是在 Claude app 里打开的，请改用 Safari 或 Chrome 打开这个网址：app 里不能用麦克风。已经在浏览器里的话，请允许使用麦克风，再点「再试一次」。', 'If this is open inside the Claude app, please open the same address in Safari or Chrome: the app gives pages no microphone. If you are already in a browser, allow the microphone and tap “Try again”.')
-    : tr('请在浏览器的网站设置里，把这个网页的麦克风改成「允许」，再点「再试一次」。', "In the browser's settings for this website, set the microphone to “Allow”, then tap “Try again”.")
-  return { el: sheet('', 'woods', () => go('home'), h('div.results', h('div.card.panel', bobo(90, 'listening'), h('h2', tr('我听不到你的吉他', "I can't hear your guitar")), h('p', how), h('div.row',
-    button(tr('点屏幕来弹', 'Play on the screen'), () => { store.touchPlay = true; go(...wanted) }, { color: INK.sky, size: 16 }), button(tr('再试一次', 'Try again'), () => { store.touchPlay = false; go(...wanted) }, { ic: 'mic', size: 16 }))))) }
+  const wanted = then.length ? then : ['home'], again = tried
+  const elsewhere = inside() && window.isSecureContext && hub.mic !== 'granted' && !['NotFoundError', 'NotReadableError', 'AbortError'].includes(hub.why)
+  tried = false
+  async function retry() {
+    hub.start()
+    if (hub.dead) hub.closeMic()
+    if (await hub.openMic()) { store.touchPlay = false; go(...wanted) } else { tried = true; show(['mic', ...then]) }
+  }
+  // Somebody has just allowed it in the settings: no need to press anything.
+  const watch = () => { if (hub.allowed) { hub.allowed = false; retry() } }
+  const address = h('b.address', location.origin.replace(/^https:\/\//, '') + location.pathname)
+  const copy = button(tr('复制网址', 'Copy the address'), async () => {
+    const url = location.origin + location.pathname
+    let ok = await (navigator.clipboard?.writeText(url) ?? Promise.reject()).then(() => true, () => false)
+    if (!ok) { getSelection().selectAllChildren(address); try { ok = document.execCommand('copy') } catch { /* it stays marked, ready to be copied by hand */ } }
+    copy.lastChild.textContent = ok ? tr('复制好了', 'Copied') : tr('已选中，请手动复制', 'Selected: now copy it')
+  }, { size: 16 })
+  const el = sheet('', 'woods', () => go('home'), h('div.results', h('div.card.panel', bobo(90, 'listening'),
+    h('h2', elsewhere ? tr('请换到 Safari 或 Chrome 里打开', 'Please open me in Safari or Chrome') : again ? tr('还是听不到你的吉他', "I still can't hear your guitar") : tr('我听不到你的吉他', "I can't hear your guitar")),
+    h('p', elsewhere ? tr('这个窗口在别的 app 里面，它不让网页使用麦克风，改设置也没有用。请把下面的网址放到 Safari 或 Chrome 里打开。', 'This window belongs to another app, and it gives pages no microphone. No setting changes that. Please open this address in Safari or Chrome:') : micTrouble()),
+    elsewhere ? address : null,
+    h('div.row', button(tr('点屏幕来弹', 'Play on the screen'), () => { store.touchPlay = true; go(...wanted) }, { color: INK.sky, size: 16 }),
+      elsewhere ? copy : button(tr('再试一次', 'Try again'), retry, { ic: 'mic', size: 16 })))))
+  return { el, start: () => hub.watchers.add(watch), stop: () => hub.watchers.delete(watch) }
 }
 
 // Sound starts with the first touch, and has to be woken after a phone call or a pause.
@@ -109,11 +145,16 @@ window.addEventListener('pagehide', () => { store.write(); store.copy() })
 
 const paused = h('button.veil.paused', { onclick: wake, hidden: true }, h('span.card', icon('play'), h('b')))
 document.body.append(paused)
+// The microphone is open but dead silent: say so, but do not interrupt.
+const deaf = h('button.deaf', { onclick: () => show(['mic', ...(lastPlace() ?? place)]), hidden: true }, icon('mic'), h('span'))
 let quietSince = 0
 setInterval(() => {
   const off = !!hub.listener && !hub.running
   quietSince = off ? quietSince || performance.now() : 0
   const show = off && performance.now() - quietSince > 700
+  const mute = !!hub.listener && hub.dead && !store.touchPlay && place[0] !== 'mic'
+  if (mute && deaf.parentNode !== now.el) now.el.append(deaf)
+  if (deaf.hidden === mute) { deaf.hidden = !mute; deaf.lastChild.textContent = tr('麦克风没有声音，点这里看看', 'The microphone is silent. Tap here') }
   if (paused.hidden === show) { paused.hidden = !show; paused.querySelector('b').textContent = tr('点一下，继续弹', 'Tap to go on') }
 }, 300)
 

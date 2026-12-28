@@ -4,10 +4,10 @@ import { ClickFinder } from './echo.js'
 import { StringMeter } from './tuning.js'
 
 let ear = null, clicks = null, rate = 48000, seq = 0, base = 0, processed = 0, wanted = null, plan = null, strict = true
-let level = 0, pitch = 0, clarity = 0, steps = 0, meter = null, tuning = null
+let level = 0, pitch = 0, clarity = 0, steps = 0, meter = null, tuning = null, still = 0          // how many samples in a row were exactly nothing
 
 function start(sampleRate) {
-  rate = sampleRate; processed = 0
+  rate = sampleRate; processed = still = 0
   ear = new GuitarEar(rate)
   ear.decomposer.warmUp()
   ear.strict = strict
@@ -22,6 +22,10 @@ function sound({ data: { frame, data } }) {
   if (!ear) return
   ear.base = base = (frame - processed) / rate          // the ear counts what it heard; the audio clock also counts gaps
   processed += data.length
+  // A real microphone always hisses a little. Four seconds of exactly nothing: it is switched off somewhere outside this page.
+  const before = still
+  still = data.some(x => x !== 0) ? 0 : still + data.length
+  if (before <= 4 * rate !== still <= 4 * rate) postMessage({ dead: still > 4 * rate })
   clicks.feed(frame / rate, data)
   ear.process(data)
 }
