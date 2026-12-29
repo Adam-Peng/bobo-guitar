@@ -58,7 +58,7 @@ export class Neck {
     this.el = h('div.neck' + cls, { role: 'img', label: tr('吉他指板', 'Guitar neck') }, this.wood, this.live)
     if (onTouch) {
       this.live.style.cursor = 'pointer'
-      this.live.onpointerdown = e => { e.preventDefault(); onTouch(new Layout(this.live.clientWidth, this.live.clientHeight, hand).nearest(e.offsetX, e.offsetY)) }
+      this.live.onpointerdown = e => { e.preventDefault(); const l = new Layout(this.live.clientWidth, this.live.clientHeight, hand); this.byHead = l.fx(e.offsetX) < l.nut; onTouch(l.nearest(e.offsetX, e.offsetY)) }
     }
   }
   set(state) {
@@ -125,18 +125,21 @@ export class Neck {
       drawSparkle(c, x, p.y, l.gap * (this.won.length > 1 ? 2.6 : 4.4), t - this.wonAt, s.finger ? FINGER[s.finger] : INK.sun)
     }
   }
-  /** Where the sound came from, and an arrow from there to where it should be: this has to be clear without reading a word. */
+  /** Where the sound came from, and an arrow from there to where it should be: this has to be clear without reading a word.
+   *  An open string is marked over the sound hole, where it was plucked, a little beside the place to pluck so that neither hides the other. */
   drawHeard(c, l, t) {
-    const s = this.heard, want = this.target?.spot, u = view.u, p = l.point(s), d = l.gap * 1.25, x = s.fret ? p.x : l.fx(l.nut * 1.25), open = want && !want.fret
+    const s = this.heard, want = this.target?.spot, u = view.u, p = l.point(s), d = l.gap * 1.25, open = want && !want.fret
+    const x = s.fret ? p.x : this.byHead ? l.fx(l.nut * 1.25) : l.fx(l.w * 0.875 - Math.min(l.gap * 2.2, l.w * 0.11))
     if (want) {
       const q = l.point(want), to = [open ? l.pluckX : q.x, q.y], far = Math.hypot(to[0] - x, to[1] - p.y)
-      if (far > l.gap * 0.5) {
-        const nx = (to[0] - x) / far, ny = (to[1] - p.y) / far, side = l.thinOnTop ? 1 : -1, bend = Math.min(l.gap * 1.5, far * 0.32) * side * Math.abs(nx)
-        const a = [x + nx * d * 0.5, p.y + ny * d * 0.5], b = [to[0] - nx * l.gap * 0.78, to[1] - ny * l.gap * 0.78 + bend * 0.25], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + bend]
+      const z = Math.max(0.7, Math.min(1, far / (l.gap * 5))), stop = l.gap * 0.6 + 12.5 * u * z          // a short arrow is a slim one, and it never covers its goal
+      if (far > d / 2 + stop + l.gap * 0.1) {                                                              // right next to each other there is no room for one
+        const nx = (to[0] - x) / far, ny = (to[1] - p.y) / far, side = l.thinOnTop ? 1 : -1, bend = Math.min(l.gap * 1.5, far * 0.32 * z * z) * side * Math.abs(nx)
+        const a = [x + nx * d * 0.5, p.y + ny * d * 0.5], b = [to[0] - nx * stop, to[1] - ny * stop + bend * 0.25], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + bend]
         const at = k => [0, 1].map(i => (1 - k) ** 2 * a[i] + 2 * k * (1 - k) * m[i] + k * k * b[i]), grown = calm() ? 1 : Math.min(1, (t - this.heardAt) / 0.35), end = at(grown), before = at(Math.max(0, grown - 0.08)), way = Math.atan2(end[1] - before[1], end[0] - before[0])
         const shaft = Array.from({ length: 21 }, (_, i) => at(grown * i / 20)), head = (r, col) => { c.save(); c.translate(...end); c.rotate(way); c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.7, -r * 0.85); c.lineTo(-r * 0.7, r * 0.85); c.closePath(); c.fillStyle = col; c.strokeStyle = col; c.lineJoin = 'round'; c.lineWidth = r * 0.35; c.fill(); c.stroke(); c.restore() }
-        line(c, shaft, INK.text, 10 * u); head(12.5 * u, INK.text)
-        line(c, shaft, '#FFE08A', 5.5 * u); head(8.5 * u, '#FFE08A')
+        line(c, shaft, INK.text, 10 * u * z); head(12.5 * u * z, INK.text)
+        line(c, shaft, '#FFE08A', 5.5 * u * z); head(8.5 * u * z, '#FFE08A')
       }
     }
     oval(c, x - d / 2, p.y - d / 2, d, d, 'rgba(255,255,255,.94)')
