@@ -1,5 +1,6 @@
 // The microphone, the speaker, and one clock for both. Port of Audio/AudioHub.swift.
 import { pluck, click } from './synth.js'
+import { record } from './band.js'
 import { LOWEST, HIGHEST } from './music.js'
 import { store } from './store.js'
 
@@ -29,6 +30,7 @@ class AudioHub {
       squash.curve = curve; down.gain.value = 0.25
       this.out = c.createGain()
       this.out.connect(down).connect(squash).connect(c.destination)
+      this.end = squash          // exactly what goes to the loudspeaker; the ear takes it away from what it hears
       this.warmUp()
     }
     this.session(this.hearing ? 'play-and-record' : 'playback')
@@ -86,13 +88,13 @@ class AudioHub {
         this.worker = new Worker(new URL('./ear-worker.js', import.meta.url), { type: 'module' })
         this.worker.onmessage = e => this.fromEar(e.data)
       }
-      this.source?.disconnect(); this.tap?.disconnect()
-      const tap = this.tap = new AudioWorkletNode(this.ctx, 'tap', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })
+      this.source?.disconnect(); this.tap?.disconnect(); if (this.tap) try { this.end.disconnect(this.tap) } catch { /* was not connected */ }
+      const tap = this.tap = new AudioWorkletNode(this.ctx, 'tap', { numberOfInputs: 2, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })
       this.source = source
       const wire = new MessageChannel()
-      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, roll: this.roll, seq: this.seq, tune: this.tuning ?? null, talking: !!this.spoken }, [wire.port2])
+      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, roll: this.roll, seq: this.seq, tune: this.tuning ?? null, talking: !!this.spoken, band: !!this.banded }, [wire.port2])
       tap.port.postMessage({ port: wire.port1 }, [wire.port1])
-      source.connect(tap)
+      source.connect(tap); this.end.connect(tap, 0, 1)
       const mute = this.ctx.createGain(); mute.gain.value = 0          // some browsers only run what leads to the speaker
       tap.connect(mute).connect(this.ctx.destination)
       this.mic = 'granted'; this.dead = false
@@ -110,7 +112,7 @@ class AudioHub {
 
   closeMic() {
     for (const t of this.stream?.getTracks() ?? []) { t.onended = null; t.stop() }
-    this.source?.disconnect(); this.tap?.disconnect(); this.worker?.terminate()
+    this.source?.disconnect(); this.tap?.disconnect(); if (this.tap) try { this.end.disconnect(this.tap) } catch { /* was not connected */ } this.worker?.terminate()
     this.stream = this.source = this.tap = this.worker = null; this.dead = false
   }
 
@@ -151,8 +153,9 @@ class AudioHub {
   // has an id, and whatever a former listener still says is ignored; otherwise it would leave the new stage deaf.
 
   /** Start hearing notes. `strict` also rejects voices; playing in time is lenient, as the beat already tells. */
-  listen(id, strict, f) {
-    this.listener = id; this.onHeard = f; this.strict = strict; this.wanted = this.plan = null; this.seq++
+  listen(id, strict, f, band = false) {
+    if (this.banded !== band) this.worker?.postMessage({ band })
+    this.banded = band; this.listener = id; this.onHeard = f; this.strict = strict; this.wanted = this.plan = null; this.seq++
     this.worker?.postMessage({ strict, flush: true, expect: null, seq: this.seq })
     this.stayAwake(true)
   }
@@ -195,6 +198,27 @@ class AudioHub {
   }
 
   // Playing
+
+  /** Let the band get ready: `f` is called with its recording once that is made. Answers how to call it off. */
+  rehearse(plan, spb, f) {
+    let off = false
+    const work = record(plan, spb, this.ctx.sampleRate), go = () => {
+      if (off) return
+      for (const t0 = perf(); perf() - t0 < 0.012;) { const r = work.next(); if (r.done) { const b = this.ctx.createBuffer(1, r.value.length, this.ctx.sampleRate); b.getChannelData(0).set(r.value); return f(b) } }
+      setTimeout(go, 0)
+    }
+    setTimeout(go, 0)
+    return () => { off = true }
+  }
+  /** The band plays, from `skip` seconds into its recording. Answers how to stop it. */
+  strike(buffer, at, skip = 0, gain = 0.5) {
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain(), v = { s, g }, t = Math.max(this.ctx.currentTime, at)
+    s.buffer = buffer; g.gain.value = gain; s.connect(g).connect(this.out)
+    if (skip) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.05) }
+    s.start(t, skip + t - at)
+    this.voices.add(v); s.onended = () => { this.voices.delete(v); g.disconnect() }
+    return () => { const n = this.ctx.currentTime; g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + 0.08); try { s.stop(n + 0.1) } catch { /* already over */ } }
+  }
 
   note(midi) {
     let b = this.notes.get(midi)

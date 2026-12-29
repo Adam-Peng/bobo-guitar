@@ -1,8 +1,8 @@
 // The practice screen: a road of notes above, the guitar below, one clear instruction in between. Port of Views/PlayStage.swift.
 import { PlaySession } from './session.js'
 import { letterOf, solfegeOf } from './music.js'
-import { INK, FINGER, mix, alpha, canvas, h, view, button, badge, icon, timers, animate, calm } from './ui.js'
-import { oval, box, rr, line, write, drawBobo, drawSparkle } from './art.js'
+import { INK, FINGER, mix, alpha, canvas, h, view, button, round, badge, icon, timers, animate, calm } from './ui.js'
+import { oval, box, rr, line, write, bobo, drawBobo, drawSparkle } from './art.js'
 import { Neck, THICK } from './neck.js'
 import { store, tr } from './store.js'
 import { describe } from './lines.js'
@@ -25,17 +25,26 @@ export const hearing = () => hub.mic === 'granted' && hub.hears && hub.running &
 /** The ear, or, while the screen is played instead of a guitar, the way back to listening: nobody should strum unheard and wonder why. */
 export const ear = isOn => store.touchPlay ? button(tr('改用吉他弹', 'Use my guitar'), () => hub.useGuitar?.(), { ic: 'mic', color: INK.leaf, size: 13, pad: 14 }) : listening(isOn)
 
+const now = () => performance.now() / 1000
 export class PlayStage {
   constructor(opts, done) {
     const clock = timers(), s = this.s = new PlaySession({ ...opts, hub, store, after: clock.after, auto: AUTO })
     this.neck = new Neck({ onTouch: store.touchPlay && !s.listening ? p => s.touch(p) : null })
-    this.road = canvas('.road', (c, w, hh) => this.drawRoad(c, w, hh), { moving: true })
+    this.road = canvas('.road', (c, w, hh) => s.band ? this.drawNight(c, w, hh) : this.drawRoad(c, w, hh), { moving: true })
     this.said = h('div.said')
     this.skip = button(tr('先跳过', 'Skip'), () => s.skip(), { color: INK.bone, ink: INK.text, size: 13, pad: 14 })
     this.hear = button(tr('听一下', 'Hear it'), () => s.demo(), { ic: 'speaker', color: INK.sky, size: 13, pad: 14 })
     this.leave = opts.back
     this.bar = h('div.bar', this.said, this.skip, this.hear, s.patient ? helper(() => this.callBobo()) : null, ear(() => hearing() && s.running && !s.listening && !s.demoing))
-    this.el = h('div.stage', this.road, this.bar, this.neck.el)
+    if (s.band) {
+      this.friend = bobo(40, 'happy')
+      this.stopper = round('pause', () => s.paused ? s.again() : s.rest(), tr('停一下', 'Pause'), { size: 34, knock: true })
+      this.bar.prepend(this.stopper, this.friend)
+      const more = { size: 54, color: INK.bone }
+      this.onward = h('div.onward', { hidden: true }, round('play', () => s.again(), tr('接着弹', 'Go on'), { size: 84, color: INK.coral, ink: '#fff', pluck: 1 }),
+        opts.anew && round('again', opts.anew, tr('从头来', 'From the start'), { ...more, pluck: 2 }), this.leave && round('back', this.leave, tr('不弹了', 'Leave'), { ...more, pluck: 6 }))
+    }
+    this.el = h('div.stage' + (s.band ? '.band' : ''), this.road, this.bar, this.neck.el, this.onward)
     this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0; this.combo = null; this.onProgress = opts.onProgress; this.keep = opts.keep ?? true
     s.onChange = () => this.update()
     s.onFinish = () => { if (AUTO) window.bobo.log.push({ notes: s.beats.length, first: s.firstTry, stars: s.stars, odd: s.beats.filter(b => !['first', 'hit'].includes(s.marks.get(b.id))).map(b => `${b.start}:${b.cue.spots.map(q => q.midi)}=${s.marks.get(b.id)}`) }); done(s) }
@@ -43,6 +52,8 @@ export class PlayStage {
   }
   start() { this.s.start() }
   stop() { this.shut?.(); this.s.stop() }
+  /** Somebody looks at something else: the band does not play on without them. */
+  rest() { this.s.rest() }
   /** Two knocks, or a touch on the fist: the music waits, and the strings answer Bobo instead. */
   callBobo() {
     const s = this.s, quiet = { color: INK.bone, ink: INK.text }
@@ -64,7 +75,8 @@ export class PlayStage {
     }
     this.onProgress?.(s.progress)
     this.neck.set({ target: cue, heard: s.hint?.spot ?? null, sounding: s.lastSpots, plucked: s.plucked })
-    const key = s.hint ? s.hint.text : cue
+    if (s.band) this.score()
+    const key = s.band ? this.key : s.hint ? s.hint.text : cue
     if (key !== this.key) {
       this.key = key
       this.bar.classList.toggle('hint', !!s.hint)
@@ -77,6 +89,15 @@ export class PlayStage {
     this.hear.hidden = !on
     this.hear.disabled = s.demoing
     this.hear.classList.toggle('nudge', s.idle)
+  }
+  /** With a band there is no time to read, so the line below the road only says how it goes. */
+  score() {
+    const s = this.s, hits = s.beats.filter(b => s.isHit(b)).length, begun = s.marks.size > 0 || s.begun
+    const [key, ...what] = s.listening ? ['listen', h('span', tr('先听一听，等下轮到你', 'Just listen. Your turn is next'))] : s.astray >= 4 ? ['astray', icon('bulb', { color: INK.sun }), h('span', tr('没关系，从下一个音接着弹！', 'Never mind! Jump in at the next note'))]
+      : begun ? ['hits', icon('yes', { color: '#1FBF9C' }), h('span.hits', String(hits))] : ['drums', h('span', tr('先听鼓，数完就一起弹！', 'Listen to the drums, then play along!'))]
+    if (key === this.key) { if (key === 'hits') this.said.lastChild.textContent = hits } else { this.key = key; this.said.replaceChildren(...what); this.fit() }
+    this.friend.mood = s.astray >= 4 ? 'thinking' : 'happy'
+    if (this.resting !== !!s.paused) { this.resting = !!s.paused; this.onward.hidden = !s.paused; this.stopper.firstChild.replaceWith(icon(s.paused ? 'play' : 'pause')); this.stopper.setAttribute('aria-label', s.paused ? tr('接着弹', 'Go on') : tr('停一下', 'Pause')); for (const b of this.onward.children) b.keyedAt = now() }
   }
   /** One line only: shrink a long one instead of cutting it off. */
   fit() { const e = this.said; e.style.fontSize = ''; requestAnimationFrame(() => { for (let i = 0, k = 1; i < 4 && k > 0.6 && e.scrollWidth > e.clientWidth; i++) { k = Math.max(0.6, k * 0.99 * e.clientWidth / e.scrollWidth); e.style.fontSize = `calc(18 * ${k} * var(--u))` } }) }
@@ -137,6 +158,49 @@ export class PlayStage {
       c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.lineWidth = hh * 0.09
       const n = String(s.countIn); write(c, n, w / 2, hh / 2, hh * 0.55, INK.coral); c.strokeText(n, w / 2, hh / 2 + hh * 0.022); write(c, n, w / 2, hh / 2, hh * 0.55, INK.coral)
     }
+  }
+  /** The road at night, with the band: it never stops. What was right turns green, what was missed turns red, and both roll on. */
+  drawNight(c, w, hh) {
+    const s = this.s, u = view.u, t = now(), pos = s.position(), nowX = w * 0.25, gap = hh / 7, r = Math.min(gap * 0.8, 23 * u), Y = q => { const raw = gap * (7 - q); return store.thinOnTop ? hh - raw : raw }
+    this.shortest ??= Math.min(...s.beats.map(b => b.length))
+    const step = Math.max(w * (s.meter === 6 ? 0.06 : 0.092), (2 * r + 5 * u) / this.shortest), X = at => nowX + (at - pos) * step, first = s.pickup % s.meter, each = s.meter === 6 ? 3 : 1
+    const since = (((pos - first) % each + each) % each) * s.secondsPerBeat, beat = s.paused || s.clockStart === undefined ? 0 : Math.max(0, 1 - since / 0.26)
+    for (let b = first + Math.ceil((pos - nowX / step - first) / s.meter) * s.meter; b <= s.chart.length + 0.01 && X(b) < w + r; b += s.meter) { const x = X(b) - r - 3 * u; line(c, [[x, gap * 0.55], [x, hh - gap * 0.55]], 'rgba(255,255,255,.2)', 2 * u, 'butt') }
+    for (let q = 1; q <= 6; q++) line(c, [[0, Y(q)], [w, Y(q)]], 'rgba(226,230,255,.5)', THICK[q] * 0.55 * u, 'butt')
+    // The light where notes are played. It beats with the drums.
+    const wide = (26 + 12 * beat) * u, glow = c.createLinearGradient(nowX - wide, 0, nowX + wide, 0)
+    glow.addColorStop(0, 'rgba(70,226,240,0)'); glow.addColorStop(0.5, `rgba(70,226,240,${0.42 + 0.4 * beat})`); glow.addColorStop(1, 'rgba(70,226,240,0)')
+    c.fillStyle = glow; c.fillRect(nowX - wide, 0, wide * 2, hh); line(c, [[nowX, gap * 0.3], [nowX, hh - gap * 0.3]], '#C9FBFF', (3 + 1.5 * beat) * u)
+    c.beginPath(); c.moveTo(nowX - 7 * u, 2 * u); c.lineTo(nowX + 7 * u, 2 * u); c.lineTo(nowX, 12 * u); c.closePath(); c.fillStyle = '#7FF1FA'; c.fill()
+
+    for (const b of s.beats) {
+      const x = X(b.start)
+      if (x > w + r * 3) break
+      if (x + b.length * step < -r * 3) continue
+      const mark = s.marks.get(b.id), state = mark === 'missed' ? 'missed' : mark || s.listening && pos >= b.start ? 'hit' : '', spots = b.cue.spots, tail = b.length * step - r * 1.5, face = { missed: '#FF5674', hit: '#22C7A5' }[state] ?? '#F6F7FF'
+      const grow = state === 'hit' && this.lit?.get(b.id) !== undefined && !calm() ? 1 + 0.22 * Math.max(0, 1 - (t - this.lit.get(b.id)) / 0.22) : 1
+      if (state === 'hit' && !this.lit?.has(b.id)) (this.lit ??= new Map()).set(b.id, t)
+      if (b.cue.spot) {
+        if (b.length > 1 && tail > 0) box(c, x, Y(spots[0].string) - r * 0.2, tail, r * 0.4, r * 0.2, state ? alpha(face, 0.55) : 'rgba(255,255,255,.3)')
+        this.tile(c, x, Y(spots[0].string), r * grow, spots[0], face, state)
+      } else {
+        const ys = spots.map(q => Y(q.string)), top = Math.min(...ys), low = Math.max(...ys)
+        box(c, x - r, top - r * 0.85, r * 2, low - top + r * 1.7, r * 0.5, state ? alpha(face, 0.45) : 'rgba(150,140,240,.55)')
+        for (const q of spots) this.tile(c, x, Y(q.string), r * 0.66 * grow, q, face, state)
+        write(c, b.cue.chord.label, x + r * 1.2, top - r * 0.1, r * 0.95, '#fff', 900, 'left')
+      }
+    }
+    const hit = s.lastSpots[0]
+    drawSparkle(c, nowX, hit ? Y(hit.string) : hh / 2, hh * 0.7, t - this.cheeredAt, '#7FF1FA')
+    if (this.combo && t - this.combo.at < 1.5) this.drawCombo(c, nowX, hh, t - this.combo.at)
+    if (s.countIn && !s.listening) { oval(c, w * 0.56 - hh * 0.33, hh * 0.17, hh * 0.66, hh * 0.66, 'rgba(22,25,64,.82)'); c.lineJoin = 'round'; c.strokeStyle = '#1A1D40'; c.lineWidth = hh * 0.09; const n = String(s.countIn), y = hh / 2 + hh * 0.022; write(c, n, w * 0.56, hh / 2, hh * 0.55, '#fff'); c.strokeText(n, w * 0.56, y); write(c, n, w * 0.56, hh / 2, hh * 0.55, '#fff') }
+    if (this.friend && !calm()) this.friend.style.transform = `translateY(${-3.5 * u * Math.sin(Math.PI * Math.min(1, since / (each * s.secondsPerBeat)))}px) rotate(${s.paused ? 0 : 5 * Math.sin(Math.PI * (pos - first) / each)}deg)`
+  }
+  /** One note at night. Its lower edge has the colour of the finger, as on the neck below. */
+  tile(c, x, y, r, s, face, state) {
+    const k = r * 0.46
+    box(c, x - r, y - r * 0.9 + r * 0.2, r * 2, r * 1.8, k, state ? mix(face, '#000000', 0.3) : s.finger ? FINGER[s.finger] : '#C9CCE6'); box(c, x - r, y - r * 0.9, r * 2, r * 1.8, k, face)
+    write(c, String(s.finger), x, y, r * 1.25, state ? '#fff' : '#23264D')
   }
   /** Five, ten, fifteen right in a row: a star with the number jumps up beside Bobo. */
   drawCombo(c, x, hh, t) {

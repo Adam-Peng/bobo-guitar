@@ -8,6 +8,8 @@
 // Expect: null | {note: midi} | {chord: {spots: [{string, fret, finger, midi}]}} | {anything: true}
 // Heard:  {kind: 'right', cents} | {kind: 'wrong', midi} | {kind: 'missing', spot} | {kind: 'unclear'}
 
+import { Canceller, BLOCK } from './cancel.js'
+
 export const OPEN = [0, 64, 59, 55, 50, 45, 40]          // index = string number; string 1 is the thinnest
 export const hzOf = m => 440 * 2 ** ((m - 69) / 12)
 export const midiOf = hz => 69 + 12 * Math.log2(hz / 440)
@@ -78,6 +80,7 @@ export class GuitarEar {
     this.steady = []; this.ticks = 0; this.ringing = new Map(); this.strummed = -1e9
     this.guess = 0; this.goesOn = false; this.lack = undefined; this.lacks = 0                    // the chord string that rings open, and for how many looks in a row
     this.plan = null; this.roll = false; this.base = 0; this.due = []; this.target = null
+    this.band = null                          // {canceller, mic, own, filters, n} while the page plays music itself
   }
 
   get now() { return this.total / this.sampleRate }
@@ -101,7 +104,37 @@ export class GuitarEar {
     this.lastOnset = this.total; this.expectSince = this.total
   }
 
-  process(samples) {
+  /** Music comes out of the loudspeaker while somebody plays: from now on `process` is also given what the page itself plays. The
+   *  room stays the same from one song to the next, so what was learned about it is kept. */
+  withBand(on) {
+    if (!on) { this.band = null; return }
+    const sr = this.sampleRate, input = sr * this.factor
+    this.band = { canceller: this.canceller ??= new Canceller(sr), mic: new Float32Array(BLOCK), own: new Float32Array(BLOCK), taken: new Float32Array(SIZE), filters: [Biquad.lowpass(sr * 0.4, 0.54, input), Biquad.lowpass(sr * 0.4, 1.3, input)], n: 0 }
+  }
+  processWithBand(samples, played) {
+    const { band, ring } = this, [f0, f1] = this.antialias, [g0, g1] = band.filters
+    for (let i = 0; i < samples.length; i++) {
+      let x = samples[i], y = played[i]
+      if (this.factor > 1) {
+        x = f1.run(f0.run(x)); y = g1.run(g0.run(y))
+        if (++this.skip < this.factor) continue
+        this.skip = 0
+      }
+      band.mic[band.n] = x; band.own[band.n] = y
+      if (++band.n < BLOCK) continue
+      band.n = 0
+      const left = band.canceller.run(band.mic, band.own)
+      for (let k = 0; k < BLOCK; k++) {
+        const v = ring[this.total & (SIZE - 1)] = left[k]; band.taken[this.total & (SIZE - 1)] = band.canceller.lost ? v : band.mic[k] - v
+        this.dull[this.total & (SIZE - 1)] = this.dulling[1].run(this.dulling[0].run(v))
+        this.total++
+      }
+      this.step()          // one block is one step
+    }
+  }
+
+  process(samples, played = null) {
+    if (this.band) return this.processWithBand(samples, played ?? new Float32Array(samples.length))
     const [f0, f1] = this.antialias, ring = this.ring
     for (let i = 0; i < samples.length; i++) {
       let x = samples[i]
@@ -238,6 +271,11 @@ export class GuitarEar {
   finish(heard) {
     const o = this.onset
     if (o === null) return
+    if (this.band && this.expect && (heard.kind === 'right' || heard.kind === 'unclear')) {
+      const share = this.against(this.expect)
+      if (heard.kind === 'right' ? share < (this.band.canceller.young ? 0.6 : 0.35) : share < 1) return this.drop()          // that was the band
+      heard.kind = 'right'          // not a clean sound, but the note asked for is in it, and louder than the band plays it
+    }
     if (heard.kind === 'right' && this.expect && 'note' in this.expect) this.ringing.set(this.expect.note, o)
     if (heard.kind === 'wrong') this.ringing.set(heard.midi, o)
     if (heard.kind === 'right' && this.expect?.chord) this.strummed = o
@@ -299,6 +337,12 @@ export class GuitarEar {
     else this.finish({ kind: 'unclear', ...(this.guess && { midi: this.guess }) })
   }
 
+  /** With a band: what was played, next to what the band played at the same pitch at that moment. A little of the band always
+   *  stays behind; the guitar is far more than that. */
+  against(e) {
+    const n = Math.min(LONG, Math.max(1600, this.total - this.onset - 64)), of = e.chord ?? { spots: [{ midi: e.note }] }
+    return this.decomposer.loudness(of, this.recent(n, this.total)) / (this.decomposer.loudness(of, this.recent(n, this.total, this.band.taken)) + 1e-9)
+  }
   isRinging(midi) { const at = this.ringing.get(midi); return at !== undefined && this.total - at < 3 * this.sampleRate }
 
   judgeAnything(elapsed) {

@@ -147,7 +147,7 @@ let touched = false
 const wake = () => { hub.start(); voice.unlock(); if (heeding() && hub.mic === 'granted' && !hub.hears || store.remote && !store.touchPlay && hub.mic === 'unknown' && hub.permission === 'granted') hub.openMic(); if (!touched) { touched = true; navigator.storage?.persist?.()?.catch?.(() => {}) } }          // and the browser is asked not to clear our data
 for (const e of ['pointerup', 'keydown']) window.addEventListener(e, wake, true)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { store.write(); store.copy(); voice.stop(); return }
+  if (document.hidden) { store.write(); store.copy(); voice.stop(); now?.rest?.(); return }
   if (hub.ctx) { hub.start(); if (hub.listener && hub.mic === 'granted') hub.openMic() }
   if (hub.awake) hub.stayAwake(true)
 })
@@ -186,7 +186,7 @@ hub.checkMic()
 window.bobo = { hub, store, go, remote, view, log: [], get page() { return place[0] }, get place() { return place } }
 const [first, id, how] = (query.get('open') || '').split(':')
 if (first) store.welcomed = true
-const target = first === 'lesson' ? ['lesson', LESSONS.find(l => l.id === id)] : first === 'song' ? ['song', findSong(id), how === 'wait' ? { wait: true } : how === 'listen' ? { listen: 1 } : { tempo: Number(how) || 1 }] : first ? [first] : null
+const target = first === 'lesson' ? ['lesson', LESSONS.find(l => l.id === id)] : first === 'song' ? ['song', findSong(id), how === 'wait' ? { wait: true } : how === 'listen' ? { listen: 1, band: true } : how?.startsWith('band') ? { tempo: Number(how.slice(4)) || 1, band: true } : { tempo: Number(how) || 1 }] : first ? [first] : null
 // The first copy of the data may have been lost; then wait for the second one.
 if (store.empty) await Promise.race([store.ready, new Promise(r => setTimeout(r, 1500))])
 if (target) go(...target)

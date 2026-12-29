@@ -56,7 +56,7 @@ export class Signals {
       if (!c.kind) this.look(c, at)
       this.drop(c)
     }
-    this.now = { at, before: Math.max(1e-6, this.loud(at - 80 * ms, at - 30 * ms)), quiet: (at - this.last) / ms / 1000 }
+    this.now = { at, before: Math.max(1e-6, this.loud(at - 80 * ms, at - 30 * ms)), quiet: (at - this.last) / ms / 1000, last: this.last }
     this.last = at
   }
   drop(c) { if (c.kind === 'string') this.tell(c, { aim: 0 }); if (this.now === c) this.now = null }
@@ -66,6 +66,8 @@ export class Signals {
     const { ear, ms } = this
     c.kind = 'other'
     const { top, at } = this.peak(c.at, 110); c.top = top
+    // A drum of the band, or only the moment before the sound that has just begun
+    if (ear.band && (this.isDrum(at, top) || end - at < 40 * ms)) { this.last = c.last; if (this.now === c) this.now = null; return }
     if (this.isKnock(c, at, end)) { c.kind = 'knock'; c.at = at; if (this.now === c) this.now = null; this.taps.push(c); return }
     if (this.taps.length && top > 0.4 * this.taps[this.taps.length - 1].top) this.taps = []
     if (ear.expect || ear.plan) { if (this.now === c) this.now = null; return }          // while a note is awaited the strings belong to the music
@@ -167,6 +169,11 @@ export class Signals {
     const m = this.short.magnitudes(ear.recent(2048, Math.round(at + 2048 - 20 * ms))), bin = ear.sampleRate / 2048; let low = 0, sum = 1e-12
     for (let i = 2; i < 700; i++) { const e = m[i] ** 2; sum += e; if (i * bin < 450) low += e }
     return (c.low = low / sum) > 0.45
+  }
+  /** While the band plays: whatever is not clearly louder than what the band has just played there is the rest of it. */
+  isDrum(at, top) {
+    const { ear, ms } = this, { canceller, taken } = ear.band, x = ear.recent(Math.round(60 * ms), Math.round(at + 55 * ms), taken); let e = 0; for (const v of x) e += v * v
+    return canceller.young || canceller.lost || top < Math.sqrt(e / x.length)
   }
   /** Knock, knock: about as loud, in the rhythm of somebody at the door, after a little quiet */
   pair([a, b]) { const gap = (b.at - a.at) / this.ms / 1000, k = a.top / b.top; return gap > 0.11 && gap < 0.46 && k > 0.3 && k < 3.3 && a.quiet > 0.4 }

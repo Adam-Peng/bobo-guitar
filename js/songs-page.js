@@ -1,6 +1,6 @@
 // The song book and playing one song. Port of Views/SongsView.swift.
 import { SONGS } from './songs.js'
-import { INK, h, button, round, starRow, keySign, icon } from './ui.js'
+import { INK, h, button, round, starRow, keySign, keyed, icon, mix } from './ui.js'
 import { cover, scenery } from './art.js'
 import { PlayStage } from './stage.js'
 import { store, tr } from './store.js'
@@ -29,11 +29,20 @@ export function songsPage(go) {
   }
   el.querySelector('header').append(h('div.gap'), h('div.turner', round('back', () => mark(at - 1), tr('上一首', 'Previous song'), { size: 42, pluck: 3 }), round('next', () => mark(at + 1), tr('下一首', 'Next song'), { size: 42, pluck: 2 })))
   function choose(s) {
-    const shut = () => box.remove(), play = mode => { shut(); go('song', s, mode) }
+    const shut = () => box.remove(), way = (ic, color, name, how, mode, pluck) => keyed(h('button.way', { type: 'button', label: name, onclick: () => { shut(); go('song', s, mode()) }, style: { '--c': color, '--d': mix(color, '#000000', 0.24) } }, icon(ic), h('span', h('b', name), h('small', how))), { pluck })
+    // The speed for playing in time: at first the next one that has not gone well yet
+    let tempo = TEMPOS.find(t => t * 100 > store.songBeat(s.id)) ?? 1
+    const pick = t => { tempo = t; steps.forEach((b, i) => { b.classList.toggle('on', TEMPOS[i] === t); b.setAttribute('aria-checked', String(TEMPOS[i] === t)) }) }
+    const steps = TEMPOS.map(t => h('button', { type: 'button', role: 'radio', onclick: () => pick(t) }, store.songBeat(s.id) >= t * 100 ? icon('yes') : null, paceOf(t)))
+    const speed = h('div.row.speed', h('span.with', tr('速度', 'Speed')), h('div.seg', { role: 'radiogroup', label: tr('速度', 'Speed') }, steps), keyed(h('button.turn', { type: 'button', label: tr('换速度', 'Change the speed'), onclick: () => pick(TEMPOS[(TEMPOS.indexOf(tempo) + 1) % 3]) }, icon('again')), { pluck: 5 }))
+    pick(tempo)
     const box = h('div.veil', { onclick: e => { if (e.target === box) shut() } }, h('div.card.choose.enter', { role: 'dialog', label: tr(s.title) }, cover(s.picture), h('div.what', h('h2', tr(s.title)), h('p', tr(s.from)),
-      button(tr('听一听', 'Listen'), () => play({ listen: 1 }), { ic: 'headphones', color: INK.sky, size: 16, pluck: 2 }), button(tr('慢慢弹，等我弹对', 'Take my time'), () => play({ wait: true }), { ic: 'turtle', size: 16, pluck: 1 }),
-      h('div.row', h('span.with', icon('metronome'), tr('跟着拍子', 'In time')), TEMPOS.map((tempo, i) => button(paceOf(tempo), () => play({ tempo }), { ic: store.songBeat(s.id) >= tempo * 100 ? 'yes' : null, color: INK.leaf, size: 14, pad: 13, pluck: 3 + i }))),
-      store.halts ? h('p.waits', tr('弹错就停下来等你', 'Stops and waits at a wrong note')) : null),
+      h('div.ways',
+        way('turtle', INK.coral, tr('慢慢弹', 'Take my time'), tr('每个音都等你', 'Waits for every note'), () => ({ wait: true }), 1),
+        way('headphones', INK.sky, tr('听一听', 'Listen'), tr('先听乐队弹', 'Hear the band first'), () => ({ listen: 1, band: true }), 2),
+        way('drum', '#7A5BD0', tr('和乐队一起弹', 'With the band'), tr('音乐一直走，不停', 'The music plays on'), () => ({ tempo, band: true }), 3),
+        way('metronome', INK.leaf, tr('跟着拍子', 'In time'), store.halts ? tr('弹错就停下来等你', 'Stops at a wrong note') : tr('只有拍子，不停', 'Just the beat'), () => ({ tempo }), 4)),
+      speed),
       round('close', shut, tr('关闭', 'Close'), { color: INK.bone, size: 36, pluck: 6 })))
     el.append(box)
   }
@@ -42,15 +51,16 @@ export function songsPage(go) {
 
 export function songPlay(song, mode, go, last = null) {
   const scene = ['meadow', 'brook', 'woods', 'seaside', 'desert', 'peak'][[...song.id].reduce((n, c) => n + c.charCodeAt(0), 0) % 6]
-  const name = mode.wait ? tr('慢慢弹', 'Take my time') : mode.listen ? tr('听一听', 'Listen') : tr(`跟拍 · ${paceOf(mode.tempo) ?? mode.tempo * 100 + '%'}`, `In time · ${paceOf(mode.tempo) ?? mode.tempo * 100 + '%'}`), bar = h('i.now', h('b'))
+  const at = paceOf(mode.tempo) ?? mode.tempo * 100 + '%', name = mode.wait ? tr('慢慢弹', 'Take my time') : mode.listen ? tr('听一听', 'Listen') : mode.band ? tr(`乐队 · ${at}`, `Band · ${at}`) : tr(`跟拍 · ${at}`, `In time · ${at}`), bar = h('i.now', h('b'))
   const head = h('header', round('close', () => go('songs'), tr('退出', 'Close'), { size: 38 }), h('h1.pill', tr(song.title)), h('div.steps', bar), h('div.pill.small.sun', name)), main = h('main')
   let now = null
   const swap = next => { now?.stop?.(); now = next; main.replaceChildren(next.el); next.start?.() }
-  const onProgress = p => bar.style.setProperty('--p', p), full = tempo => () => go('song', song, { tempo })
-  /** From taking one's time to the full speed, one step after the other */
+  const onProgress = p => bar.style.setProperty('--p', p), full = (tempo, band = mode.band) => () => go('song', song, band ? { tempo, band } : { tempo })
+  /** From taking one's time to the beat, from the beat to the band, and then faster, one step after the other */
   function ladder(s) {
-    if (mode.wait) { const t = TEMPOS.find(t => t * 100 > store.songBeat(song.id)); return s.stars >= 2 && t ? { text: tr('跟着拍子弹', 'With the beat'), act: full(t) } : null }
+    if (mode.wait) { const t = TEMPOS.find(t => t * 100 > store.songBeat(song.id)); return s.stars >= 2 && t ? { text: tr('跟着拍子弹', 'With the beat'), act: full(t, false) } : null }
     if (s.stars === 1) return mode.tempo > 0.5 ? { text: tr('慢一点', 'Slower'), act: full(mode.tempo > 0.75 ? 0.75 : 0.5) } : null
+    if (!mode.band) return { text: tr('和乐队一起', 'With the band'), ic: 'drum', act: full(mode.tempo, true) }
     return mode.tempo < 1 ? { text: tr('快一点', 'Faster'), act: full(mode.tempo < 0.75 ? 0.75 : 1) } : null
   }
   function ending(s) {
@@ -62,12 +72,12 @@ export function songPlay(song, mode, go, last = null) {
     head.hidden = false
     const resume = last?.notes; last = null
     store.place = { at: 'song', id: song.id, mode }
-    swap(new PlayStage({ ...songPiece(song), mode: mode.tempo && store.halts ? { ...mode, halt: true } : mode, resume, back: () => go('songs'), onProgress }, s => {
+    swap(new PlayStage({ ...songPiece(song), mode: mode.tempo && !mode.band && store.halts ? { ...mode, halt: true } : mode, resume, back: () => go('songs'), anew: play, onProgress }, s => {
       store.place = { at: 'songs' }
       if (mode.listen) return go('songs')
       store.finishSong(song.id, s.stars); if (mode.tempo && s.stars >= 2) store.keptBeat(song.id, mode.tempo)
       ending(s)
     }))
   }
-  return { el: h('div.page.play', scenery(scene), head, main), start: play, stop: () => now?.stop?.() }
+  return { el: h('div.page.play', scenery(mode.band ? 'night' : scene), head, main), start: play, stop: () => now?.stop?.(), rest: () => now?.rest?.() }
 }

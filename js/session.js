@@ -1,15 +1,17 @@
 // Runs one piece of music in one of three ways. Port of Model/PlaySession.swift.
 //   {wait: true}  moves on only after the right note      {tempo: 0.75}  plays in time      {listen: 1}  is played by Bobo
 //   {tempo: 0.75, halt: true}  rolls on in time, but stops at a note until it is right
+//   {tempo: 0.75, band: true}  a band plays along; the music never stops, and every note turns out hit or missed
 // The world outside (sound, clock, memory) is handed in, so test/course.js can play the whole course in a minute.
 import { OPEN, spot, firstPosition, sameSpot } from './music.js'
 import { tr } from './store.js'
 import { follow } from './ear.js'
 import { fingerName } from './lines.js'
+import { arrange } from './band.js'
 
 export class PlaySession {
-  constructor({ chart, bpm, meter = 4, pickup = 0, tune = null, mode, hub, store, after, auto = false, resume = null }) {
-    Object.assign(this, { chart, beats: chart.playable, bpm, meter, pickup, tune, mode, hub, store, auto })
+  constructor({ chart, bpm, meter = 4, pickup = 0, tune = null, mode, hub, store, after, auto = false, resume = null, song = null }) {
+    Object.assign(this, { chart, beats: chart.playable, bpm, meter, pickup, tune, mode, hub, store, auto, song })
     this.id = Symbol('session')
     this.index = 0; this.marks = new Map(); this.streak = 0; this.misses = 0; this.hint = null; this.finished = false; this.running = false
     this.cheers = 0; this.lastSpots = []; this.plucked = -100; this.countIn = null; this.demoing = false; this.idle = false
@@ -27,6 +29,8 @@ export class PlaySession {
   get waiting() { return !!this.mode.wait }
   /** Rolls with the beat, and stops where a note is wrong or missing */
   get halting() { return !!this.mode.halt }
+  /** Is there a band, and does somebody play with it? */
+  get band() { return !!this.mode.band && !!this.song }
   /** Does the music wait for the right note, in one way or the other? */
   get patient() { return this.waiting || this.halting }
   get listening() { return !!this.mode.listen }
@@ -41,8 +45,12 @@ export class PlaySession {
     const { hub, meter } = this, spb = this.secondsPerBeat
     this.running = true
     this.started = hub.now()
-    hub.listen(this.id, this.patient, (heard, at, id) => this.heard(heard, at, id))
+    hub.listen(this.id, this.patient, (heard, at, id) => this.heard(heard, at, id), this.band && !this.listening)
     if (this.waiting) this.ask()
+    else if (this.band) {
+      this.score = arrange(this.song, { spb, lead: this.listening ? 0 : this.store.headphones ? 0.9 : 0.5 })
+      this.unready = hub.rehearse(this.score, spb, tape => { this.unready = null; if (this.running) { this.tape = tape; this.strikeUp(this.score.begin) } })
+    }
     else if (this.listening) {
       this.clockStart = hub.now() + 0.7
       for (const b of this.beats) hub.play(b.cue, this.clockStart + b.start * spb, 0.6)
@@ -68,9 +76,34 @@ export class PlaySession {
     }
     this.changed()
   }
+  /** The band begins at beat `from`. */
+  strikeUp(from) {
+    const { hub, score, secondsPerBeat: spb } = this, begin = hub.now() + 0.25
+    this.clockStart = begin - from * spb; this.from = from
+    this.hush = hub.strike(this.tape, begin, (from - score.begin) * spb, this.listening ? 0.35 : 0.5)
+    if (this.listening) for (const b of this.beats) if (b.start > from - 0.01) hub.play(b.cue, this.clockStart + b.start * spb, 0.6)
+    if (!this.listening) { this.plan(); if (hub.robot) for (const b of this.beats) if (b.start > from - 0.01 && !this.isHit(b)) this.after(this.clockStart + b.start * spb - hub.now(), () => this.robotPlays(b, Math.random() < hub.robot.slips)) }
+    this.runClock(); this.changed()
+  }
   playTune(gain) { for (const t of this.tune || []) this.hub.playMidi(t.midi, this.clockStart + t.start * this.secondsPerBeat, gain) }
 
-  halt() { for (const c of this.timers) c(); this.timers.clear() }
+  /** With a band: the music rests, and goes on with one bar of run-up before the bar where it was. */
+  rest() {
+    if (!this.band || !this.running || this.paused || this.clockStart === undefined) return
+    this.paused = true; this.restAt = (this.hub.now() - this.clockStart) / this.secondsPerBeat
+    this.hush?.(); this.halt(); if (!this.listening) this.hub.expect(null, this.id)          // now the strings turn pages again
+    this.changed()
+  }
+  again() {
+    if (!this.paused || !this.running) return
+    const { meter, beats } = this, first = this.pickup % meter, bar = first + Math.floor((this.restAt - first) / meter) * meter, i = beats.findIndex(b => b.start >= bar - 0.01)
+    this.paused = false; this.open = []; this.index = i < 0 ? beats.length : i; this.first = i < 0 ? 0 : i; this.begun = i < 0
+    for (const b of beats.slice(this.index)) this.marks.delete(b.id)
+    if (!this.listening) this.hub.forget()
+    this.strikeUp(Math.max(this.score.begin, bar - meter))
+  }
+
+  halt() { this.unready?.(); this.unready = null; for (const c of this.timers) c(); this.timers.clear() }
   stop() {
     if (this.running) this.store.practised(this.hub.now() - this.started)
     this.running = false
@@ -92,13 +125,14 @@ export class PlaySession {
   /** Position in beats for drawing. Call once per frame. */
   position() {
     const now = this.hub.now()
+    if (this.band && this.paused) return this.restAt
     if (this.waiting) {
       const target = this.current?.start ?? this.chart.length, dt = Math.min(0.1, now - (this.scrolledAt ?? now))
       this.scrolledAt = now
       return this.scroll += (target - this.scroll) * (1 - Math.exp(-dt * 7))
     }
     if (this.halting && this.clockStart !== undefined) return this.rolled(now)
-    return this.clockStart === undefined ? -this.meter : (now - this.clockStart) / this.secondsPerBeat
+    return this.clockStart === undefined ? this.score?.begin ?? -this.meter : (now - this.clockStart) / this.secondsPerBeat
   }
   /** Rolling: the clock itself never stops. A note that is not right yet runs a little over the line, as the answer always comes a
    *  moment late, then comes back and stands there. When the clock is set anew, the road slides over instead of jumping. */
@@ -116,8 +150,8 @@ export class PlaySession {
   tick() {
     const spb = this.secondsPerBeat, t = (this.hub.now() - this.clockStart) / spb, from = this.first ? this.beats[this.first].start : 0
     if (this.held !== undefined) return
-    const count = t < from && this.index === (this.first ?? 0) && !this.begun ? Math.ceil(from - t) : null
-    if (count === null) this.begun = true
+    const left = Math.ceil(from - t), count = t < from && this.index === (this.first ?? 0) && !this.begun && !(this.band && left > (this.meter === 6 ? 6 : this.meter)) ? left : null
+    if (t >= from) this.begun = true
     if (count !== this.countIn) { this.countIn = count; this.changed() }
     const b = this.current
     if (this.halting) return this.tickRolling(t, b)
@@ -156,7 +190,7 @@ export class PlaySession {
   passHit() { while (this.current && this.isHit(this.current)) this.index++ }
   /** Give up on notes whose answer can no longer come. */
   settle(all = false) {
-    const now = this.hub.now(), late = b => now > this.clockStart + b.start * this.secondsPerBeat + this.tolerance(this.beats.indexOf(b)) + this.hub.delay + 0.4
+    const now = this.hub.now(), late = b => now > this.clockStart + b.start * this.secondsPerBeat + this.tolerance(this.beats.indexOf(b)) + this.hub.delay + (this.band ? 0.28 : 0.4)
     while (this.open.length && (all || late(this.open[0]))) {
       const b = this.open.shift()
       if (!this.isHit(b)) { this.marks.set(b.id, 'missed'); this.streak = 0; this.remember(b, false); this.changed() }
@@ -374,6 +408,8 @@ export class PlaySession {
   }
   /** How far the piece has come, 0...1 */
   get progress() { return this.finished ? 1 : this.beats.length ? this.index / this.beats.length : 0 }
+  /** How many notes in a row have just been missed */
+  get astray() { let n = 0; for (let i = this.index - 1; i >= 0; i--) { const m = this.marks.get(this.beats[i].id); if (m === 'missed') n++; else if (m) break } return n }
   get outOfTune() { return this.tuning.length >= 4 && Math.abs(this.tuning.reduce((a, b) => a + b, 0) / this.tuning.length) > 28 }
 
   // Robot

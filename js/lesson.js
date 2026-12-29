@@ -16,7 +16,7 @@ import { fingerGame, balloonGame, echoGame, tuner } from './games.js'
 import { unwrap } from './hats.js'
 import { sparkle } from './art.js'
 
-export const songPiece = s => ({ chart: s.chart, bpm: s.bpm, meter: s.meter, pickup: s.pickup, tune: s.tune })
+export const songPiece = s => ({ chart: s.chart, bpm: s.bpm, meter: s.meter, pickup: s.pickup, tune: s.tune, song: s })
 
 export function lesson(l, go, last = null) {
   const steps = l.stages, bar = h('div.steps'), name = h('div.pill.small'), hold = h('main'), prev = round('back', back, tr('上一步', 'Previous step'), { size: 38, pluck: 6 }), head = h('header', round('close', () => go('home'), tr('退出', 'Close'), { size: 38 }), prev, bar, name)
@@ -143,7 +143,7 @@ function meet(cue, done, resume, free, leave, onProgress) {
 export function results({ title, stars, first = null, count = null, tricky, outOfTune, again, next = null, home, drill = null, beat = null, whole = null, tune = null }) {
   const clock = timers(), friend = bobo(104, 'happy'), shine = sparkle(260), words = h('h2', tr(PRAISE[Math.max(0, Math.min(2, stars - 1))]))
   const row = h('div.big', h('div.who', friend, shine), [0, 1, 2].map(i => h('span.star' + (i < stars ? '' : '.off') + (i === 1 ? '.mid' : ''), { style: { '--i': i } }, icon('star'))))
-  const wish = [whole && [tr('整首再来', 'The whole song'), whole, 'play'], next && [tr('下一课', 'Next lesson'), next, 'next'], beat && [beat.text, beat.act, 'metronome'], drill && [tr('练难的那段', 'The hard bit'), drill, 'target'], again && [tr('再来一次', 'Again'), again, 'again']].filter(Boolean)
+  const wish = [whole && [tr('整首再来', 'The whole song'), whole, 'play'], next && [tr('下一课', 'Next lesson'), next, 'next'], beat && [beat.text, beat.act, beat.ic ?? 'metronome'], drill && [tr('练难的那段', 'The hard bit'), drill, 'target'], again && [tr('再来一次', 'Again'), again, 'again']].filter(Boolean)
   // With less than three stars the hard bit comes first, unless a new lesson is waiting anyway.
   if (!next && stars < 3) { const i = wish.findIndex(w => w[1] === drill); if (i > 0) wish.unshift(...wish.splice(i, 1)) }
   const quiet = { target: [INK.sun, INK.text], again: [INK.sky, '#fff'], next: [INK.sky, '#fff'], metronome: [INK.leaf, '#fff'] }

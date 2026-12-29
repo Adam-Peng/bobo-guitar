@@ -1,5 +1,6 @@
 // Made by Tools/web_data.py from BoboGuitar/Core/Songs.swift. Change the Swift file and run it again.
 import { Chart, tuneOf } from './music.js'
+import { MORE } from './more-songs.js'
 
 // Every melody is either traditional, long out of copyright, or written for this app.
 export const SONGS = [
@@ -56,6 +57,7 @@ export const SONGS = [
         { id: "starC", title: ["小星星（和弦）", "Twinkle, chords"], from: ["传统儿歌", "Traditional"], picture: "star", level: 5, bpm: 84,
       text: "(g):2 (g):2 | (c):2 (g):2 | (c):2 (g):2 | (d):2 (g):2 | (g):2 (c):2 | (g):2 (d):2 | (g):2 (c):2 | (g):2 (d):2 | (g):2 (g):2 | (c):2 (g):2 | (c):2 (g):2 | (d):2 (g):2",
              tune: "G4 G4 D5 D5 | E5 E5 D5:2 | C5 C5 B4 B4 | A4 A4 G4:2 | D5 D5 C5 C5 | B4 B4 A4:2 | D5 D5 C5 C5 | B4 B4 A4:2 | G4 G4 D5 D5 | E5 E5 D5:2 | C5 C5 B4 B4 | A4 A4 G4:2" },
+  ...MORE,
 ].map(s => ({ meter: 4, pickup: 0, ...s, usesChords: s.text.includes('('), chart: new Chart(s.text), tune: s.tune ? tuneOf(s.tune) : null }))
 
 export const findSong = id => SONGS.find(s => s.id === id)

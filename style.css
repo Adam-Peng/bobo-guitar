@@ -177,8 +177,11 @@ h1.pill { font-size: calc(22 * var(--u)); font-weight: 900 }
 .level { display: flex; gap: calc(3 * var(--u)) } .level i { width: calc(7 * var(--u)); height: calc(7 * var(--u)); border-radius: 50%; background: rgba(42, 42, 72, .14) } .level .on { background: var(--coral) }
 .veil { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(20, 20, 40, .4); width: 100%; height: 100% }
 .choose { position: relative; display: flex; align-items: center; gap: calc(18 * var(--u)); padding: calc(20 * var(--u)); border-radius: calc(30 * var(--u)); background: var(--card); max-width: 96% }
-.choose .cover { width: calc(190 * var(--u)); height: calc(190 * var(--u)); border-radius: calc(22 * var(--u)); flex: none } .choose .what { display: grid; justify-items: start; gap: calc(10 * var(--u)) } .choose p { color: var(--soft); font-size: calc(14 * var(--u)) } .choose .row { gap: calc(8 * var(--u)); font-size: calc(14 * var(--u)); font-weight: 800 }
-.choose .waits { width: 0; min-width: 100%; font-size: calc(12.5 * var(--u)); font-weight: 700; margin-top: calc(-3 * var(--u)) } .plucks .choose .waits { margin-top: calc(9 * var(--u)) }
+.choose .cover { width: calc(168 * var(--u)); height: calc(200 * var(--u)); border-radius: calc(22 * var(--u)); flex: none } .choose .what { display: grid; justify-items: start; gap: calc(10 * var(--u)) } .choose p { color: var(--soft); font-size: calc(14 * var(--u)) } .choose .row { gap: calc(8 * var(--u)); font-size: calc(14 * var(--u)); font-weight: 800 }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: calc(11 * var(--u)) calc(10 * var(--u)) }
+.way { position: relative; display: flex; align-items: center; gap: calc(9 * var(--u)); min-height: calc(54 * var(--u)); padding: calc(6 * var(--u)) calc(15 * var(--u)) calc(6 * var(--u)) calc(12 * var(--u)); border-radius: calc(18 * var(--u)); text-align: left; color: #fff; background: linear-gradient(rgba(255, 255, 255, .26), transparent 50%) var(--c); box-shadow: 0 calc(4 * var(--u)) 0 var(--d); transition: transform .1s, box-shadow .1s }
+.way:active { transform: translateY(calc(3 * var(--u))); box-shadow: 0 calc(1 * var(--u)) 0 var(--d) } .way > .icon { font-size: calc(25 * var(--u)); flex: none } .way > span { display: grid } .way b { font-size: calc(16 * var(--u)); font-weight: 900; line-height: 1.2; white-space: nowrap } .way small { font-size: calc(11.5 * var(--u)); font-weight: 700; white-space: nowrap }
+.speed .seg button { display: inline-flex; align-items: center; justify-content: center; gap: .3em; white-space: nowrap } .turn > .key { right: auto; left: calc(100% - 3 * var(--u)); top: 50%; transform: translateY(-50%) } .turn { position: relative; width: calc(30 * var(--u)); height: calc(30 * var(--u)); display: none } html.plucks .turn { display: grid; place-items: center }
 .choose > .round { position: absolute; right: calc(-10 * var(--u)); top: calc(-10 * var(--u)) }
 
 /* Grown-ups */
@@ -231,7 +234,6 @@ input[type=text] { font-size: max(16px, calc(17 * var(--u))); font-weight: 700; 
 .key .icon { width: calc(15 * var(--u)); height: calc(15 * var(--u)); --c: var(--text); color: var(--sun) }
 .plucks .round[data-pluck]:not(.choose > .round) { margin-right: calc(30 * var(--u)) }
 .plucks .round[data-knock] { margin-right: calc(38 * var(--u)) }
-.plucks .choose .chunky[data-pluck="3"] > .key, .plucks .choose .chunky[data-pluck="4"] > .key, .plucks .choose .chunky[data-pluck="5"] > .key { top: auto; bottom: calc(-15 * var(--u)); right: 50%; transform: translateX(50%) }
 .round > .key { right: auto; left: calc(100% - 7 * var(--u)); top: 50%; transform: translateY(-50%) } .choose > .round > .key { left: auto; right: calc(100% - 7 * var(--u)) }
 .choice > .key { right: calc(16 * var(--u)); top: calc(14 * var(--u)); transform: scale(1.35); transform-origin: 100% 0 }
 .song > .key { right: calc(8 * var(--u)); top: calc(8 * var(--u)) }
@@ -246,3 +248,8 @@ input[type=text] { font-size: max(16px, calc(17 * var(--u))); font-weight: 700; 
 @keyframes fill { from { transform: scaleX(0) } }
 .helper { min-width: calc(330 * var(--u)) } .offers { display: grid; grid-template-columns: 1fr 1fr; gap: calc(18 * var(--u)) calc(20 * var(--u)); width: 100%; padding: calc(6 * var(--u)) }
 .home .goon .key { right: calc(6 * var(--u)) } .hud .key { top: auto; bottom: calc(-13 * var(--u)) }
+
+/* With the band */
+.stage.band { position: relative } .band .road { height: 44%; background: linear-gradient(#1D2148, #14173A); box-shadow: 0 0 0 calc(2 * var(--u)) rgba(127, 241, 250, .28), 0 calc(5 * var(--u)) calc(16 * var(--u)) rgba(0, 0, 0, .35) }
+.tall .band .road { height: 34% } .band .bar { padding-left: calc(6 * var(--u)) } .band .bar > .round { box-shadow: none; background: var(--sun) } .band .bar > .round > .key { left: calc(100% + 3 * var(--u)) } .plucks .band .bar > .round { margin-right: calc(50 * var(--u)) } .band .hits { font-size: calc(23 * var(--u)); font-weight: 900; font-variant-numeric: tabular-nums } .band .bar > canvas { flex: none }
+.onward { position: absolute; left: 0; right: 0; top: 0; height: 44%; display: flex; align-items: center; justify-content: center; gap: calc(44 * var(--u)); border-radius: calc(22 * var(--u)); background: rgba(16, 18, 48, .55) } .onward[hidden] { display: none } .tall .onward { height: 34% }
