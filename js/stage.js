@@ -79,7 +79,7 @@ export class PlayStage {
     this.hear.classList.toggle('nudge', s.idle)
   }
   /** One line only: shrink a long one instead of cutting it off. */
-  fit() { const e = this.said; e.style.fontSize = ''; requestAnimationFrame(() => { const k = e.clientWidth / e.scrollWidth; if (k < 1) e.style.fontSize = `calc(18 * ${Math.max(0.6, k)} * var(--u))` }) }
+  fit() { const e = this.said; e.style.fontSize = ''; requestAnimationFrame(() => { for (let i = 0, k = 1; i < 4 && k > 0.6 && e.scrollWidth > e.clientWidth; i++) { k = Math.max(0.6, k * 0.99 * e.clientWidth / e.scrollWidth); e.style.fontSize = `calc(18 * ${k} * var(--u))` } }) }
   words(cue) {
     if (this.s.hint) return [icon('bulb', { color: INK.sun }), h('span', this.s.hint.text)]
     if (!cue) return []
@@ -100,12 +100,15 @@ export class PlayStage {
     box(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r, alpha(INK.sun, 0.26))
     c.beginPath(); rr(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r); c.strokeStyle = INK.sun; c.lineWidth = 2.4 * u; c.stroke()
 
+    // A note played by mistake stands on its own string. Close to the right note it moves aside just far enough that both can be read.
+    const goal = s.current?.cue.spots[0], odd = goal && s.hint?.spot, slip = odd && { r: r * 0.95, y: Y(odd.string), x: nowX + Math.sqrt(Math.max(0, (r * 2.2) ** 2 - (Y(odd.string) - Y(goal.string)) ** 2)) }
     for (const b of s.beats) {
       const x = X(b.start)
       if (x > w + r * 3) break
       if (x + b.length * step < -r * 3) continue
       const mark = s.marks.get(b.id), done = mark && mark !== 'missed', active = b === s.current, first = b.cue.spots[0]
       c.globalAlpha = done ? Math.max(0, 0.42 - (pos - b.start) * 0.12) : mark === 'missed' ? 0.3 : active ? 1 : 0.94
+      if (slip && !active && x > nowX && b.cue.spots.some(q => Math.hypot(x - slip.x, Y(q.string) - slip.y) < r + slip.r)) c.globalAlpha = 0.2          // what comes next makes room for it
       if (b.cue.spot) {
         const tail = b.length * step - r * 1.6                         // long notes trail behind
         if (b.length > 1 && tail > 0) box(c, x, Y(first.string) - r * 0.36, tail, r * 0.72, r * 0.36, first.finger ? alpha(FINGER[first.finger], 0.5) : '#E8D6AE')
@@ -118,6 +121,7 @@ export class PlayStage {
       }
     }
     c.globalAlpha = 1
+    if (slip) this.drawSlip(c, slip.x, slip.y, slip.r, odd, now - this.neck.heardAt)
 
     const here = s.current?.cue.spots[0], want = here ? Math.max(hh * 0.3, Math.min(hh * 0.72, Y(here.string))) : hh / 2, dt = Math.min(0.1, now - this.last), B = this.bobo
     this.last = now
@@ -139,6 +143,17 @@ export class PlayStage {
     const star = q => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? q * 0.62 : q; c.lineTo(Math.cos(a) * k, Math.sin(a) * k) } c.closePath() }
     c.lineJoin = 'round'; star(r); c.strokeStyle = '#fff'; c.lineWidth = r * 0.42; c.stroke(); c.strokeStyle = INK.sun; c.lineWidth = r * 0.2; c.stroke(); c.fillStyle = INK.sun; c.fill()
     write(c, String(this.combo.n), 0, r * 0.05, r * 0.72, INK.text); c.restore()
+  }
+  /** The note that was played instead: the same dashed ring as on the neck below, with a cross. */
+  drawSlip(c, x, y, q, s, t) {
+    const u = view.u, k = calm() ? 1 : t < 0.14 ? t / 0.14 * 1.2 : 1 + 0.2 * Math.max(0, 1 - (t - 0.14) / 0.12), e = q * 0.44
+    c.save(); c.translate(x, y); c.scale(k, k)
+    oval(c, -q, -q + q * 0.17, q * 2, q * 2, 'rgba(0,0,0,.22)'); oval(c, -q, -q, q * 2, q * 2, '#fff')
+    c.setLineDash([5 * u, 4 * u]); c.beginPath(); c.arc(0, 0, q - 1.4 * u, 0, 7); c.strokeStyle = INK.text; c.lineWidth = 2.8 * u; c.stroke(); c.setLineDash([])
+    write(c, String(s.finger), 0, 0, q * 1.15, INK.text)
+    c.translate(q * 0.74, -q * 0.74); oval(c, -e * 1.22, -e * 1.22, e * 2.44, e * 2.44, '#fff'); oval(c, -e, -e, e * 2, e * 2, INK.coral)
+    for (const d of [1, -1]) line(c, [[-e * 0.4, -e * 0.4 * d], [e * 0.4, e * 0.4 * d]], '#fff', e * 0.34)
+    c.restore()
   }
   gem(c, x, y, r, s, done) {
     const col = FINGER[s.finger], ink = s.finger === 0 || s.finger === 2 ? INK.text : '#fff'
