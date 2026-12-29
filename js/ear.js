@@ -37,6 +37,10 @@ const maxOf = a => { let m = -Infinity; for (const v of a) if (v > m) m = v; ret
 const minOf = a => { let m = Infinity; for (const v of a) if (v < m) m = v; return m }
 const sum = a => { let s = 0; for (const v of a) s += v; return s }
 
+/** Rolling along: how far the clock moves after a right note that came `off` seconds late or early. Far off, the music goes on
+ *  from there; otherwise it only leans a little toward the player. The page and the ear must agree on this. */
+export const follow = (off, tol) => Math.abs(off) > tol ? off : off * 0.15
+
 export class GuitarEar {
   constructor(inputRate) {
     this.factor = Math.max(1, Math.floor(inputRate / 23000))       // input is reduced to about 24 kHz
@@ -72,8 +76,8 @@ export class GuitarEar {
     this.shape = { spread: 9, swell: 9, stir: 9, attack: 0 }
     this.attackFlux = 0; this.early = 0; this.late = 0; this.stirs = []
     this.steady = []; this.ticks = 0; this.ringing = new Map(); this.strummed = -1e9
-    this.goesOn = false; this.lack = undefined; this.lacks = 0                    // the chord string that rings open, and for how many looks in a row
-    this.plan = null; this.base = 0; this.due = []; this.target = null
+    this.guess = 0; this.goesOn = false; this.lack = undefined; this.lacks = 0                    // the chord string that rings open, and for how many looks in a row
+    this.plan = null; this.roll = false; this.base = 0; this.due = []; this.target = null
   }
 
   get now() { return this.total / this.sampleRate }
@@ -83,8 +87,10 @@ export class GuitarEar {
    * compared with the notes due around it, so the ear never looks away while it changes from one note to the next.
    * (The app asks for one note after another, and can lose the second of two quick ones.)
    */
-  follow(plan) { this.setExpect(null); this.plan = plan; this.due = []; this.target = null }
-  dueAt(t) { return this.plan.filter(b => !b.heard && Math.abs(t - b.at) <= b.tol).sort((a, b) => Math.abs(t - a.at) - Math.abs(t - b.at)) }
+  follow(plan, roll = false) { this.setExpect(null); this.plan = plan; this.due = []; this.target = null; this.roll = !!plan && roll }
+  /** `roll`: the music stops at a note until it is right. So there is always one note due, the next one, from `early` seconds
+   *  before its time and for as long as it takes, and once it is right the one after it is due at once: no quick note is lost. */
+  dueAt(t) { if (this.roll) { const b = this.plan.find(b => !b.heard); return b && t >= b.at - b.early ? [b] : [] } return this.plan.filter(b => !b.heard && Math.abs(t - b.at) <= b.tol).sort((a, b) => Math.abs(t - a.at) - Math.abs(t - b.at)) }
   aimAt(b) { this.target = b ?? null; this.expect = b?.expect ?? null }
 
   setExpect(e) { this.expect = e; this.expectSince = this.total; this.onset = null; this.readings = []; this.steady = [] }
@@ -175,7 +181,12 @@ export class GuitarEar {
     // The six strings of a strum land within a tenth of a second, so they count as one attack.
     const quiet = this.expect?.chord ? 0.18 : 0.085
     if (!(at - this.lastOnset > quiet * this.sampleRate) || (!this.plan && at < this.expectSince - HOP * 3)) return
-    this.lastOnset = this.attack = at
+    if (this.roll && f <= median * 2 + 0.045 && this.expect && 'note' in this.expect) {
+      // Rolling along, a string that only shivers is no new note: neither while the one before it is still being judged, nor long before its time.
+      if (this.onset !== null && at - this.onset < 0.2 * this.sampleRate) return
+      if (this.target && this.base + at / this.sampleRate < this.target.at - this.target.tol) return
+    }
+    this.lastOnset = this.attack = at; this.guess = 0
     this.goesOn = this.onset !== null                       // more strings of a strum that is still being judged
 
     // A plucked string jumps in loudness within a few hops; a voice swells.
@@ -192,6 +203,7 @@ export class GuitarEar {
     this.before = this.recent(SHORT, at)
     this.beforeNotes = null
     if (this.plan) { this.due = this.dueAt(this.base + at / this.sampleRate); this.aimAt(this.due[0]); if (!this.due.length) this.onset = null }
+    this.moving = this.roll && this.target && this.base + at / this.sampleRate - this.target.at <= this.target.tol + 0.05
   }
 
   // Judging a pluck
@@ -230,7 +242,11 @@ export class GuitarEar {
     if (heard.kind === 'wrong') this.ringing.set(heard.midi, o)
     if (heard.kind === 'right' && this.expect?.chord) this.strummed = o
     this.drop()
-    if (this.plan && this.target && heard.kind === 'right') this.target.heard = true
+    if (this.plan && this.target && heard.kind === 'right') {
+      this.target.heard = true
+      const off = this.base + o / this.sampleRate - this.target.at          // the music went on from here
+      if (this.roll) for (const b of this.plan) if (!b.heard) b.at += follow(off, this.target.tol)
+    }
     this.onEvent?.({ time: o / this.sampleRate, decided: this.now, heard, id: this.target?.id })
   }
 
@@ -270,13 +286,17 @@ export class GuitarEar {
         const old = !this.strongAttack && this.isRinging(played)
         // A low note that has the wanted one among its overtones: more often a voice mixed in than a finger gone astray.
         const deep = [19, 24, 28, 31].includes(target - played)
-        if (believable && !octave && !old && !deep && mine < 0.4 * top) return this.finish({ kind: 'wrong', midi: played })
+        if (believable && !octave && !old && !deep && mine < 0.4 * top) {
+          // Rolling along, notes follow each other so closely that the last one is easily taken for the new one: only a guess for now.
+          if (this.moving && this.isRinging(played)) this.guess = played
+          else return this.finish({ kind: 'wrong', midi: played })
+        }
       }
     }
     if (elapsed < 0.30) return
     // Someone talking is not a muffled note: say nothing about it.
     if (strict && (shape.swell > 1.3 || shape.stir > 0.045 || (shape.spread > 0.5 && shape.spread < 9))) this.drop()
-    else this.finish({ kind: 'unclear' })
+    else this.finish({ kind: 'unclear', ...(this.guess && { midi: this.guess }) })
   }
 
   isRinging(midi) { const at = this.ringing.get(midi); return at !== undefined && this.total - at < 3 * this.sampleRate }
@@ -298,7 +318,7 @@ export class GuitarEar {
 
   judgeChord(chord, elapsed) {
     if (elapsed < 0.16) return
-    if (!this.plan && this.isEcho(chord)) return this.drop()
+    if ((!this.plan || this.roll) && this.isEcho(chord)) return this.drop()
     if (elapsed > 0.28 && this.ticks++ % 2) return
     const v = this.decomposer.check(chord, this.recent(Math.min(LONG, this.total - this.onset - 64), this.total))
     if (v.slipped?.string !== this.lack) { this.lack = v.slipped?.string; this.lacks = 0 }

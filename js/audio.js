@@ -90,7 +90,7 @@ class AudioHub {
       const tap = this.tap = new AudioWorkletNode(this.ctx, 'tap', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' })
       this.source = source
       const wire = new MessageChannel()
-      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, seq: this.seq, tune: this.tuning ?? null, talking: !!this.spoken }, [wire.port2])
+      this.worker.postMessage({ start: this.ctx.sampleRate, strict: this.strict, port: wire.port2, expect: this.wanted, plan: this.plan, roll: this.roll, seq: this.seq, tune: this.tuning ?? null, talking: !!this.spoken }, [wire.port2])
       tap.port.postMessage({ port: wire.port1 }, [wire.port1])
       source.connect(tap)
       const mute = this.ctx.createGain(); mute.gain.value = 0          // some browsers only run what leads to the speaker
@@ -171,11 +171,12 @@ class AudioHub {
     this.wanted = e; this.plan = null; this.seq++
     this.worker?.postMessage({ expect: e, seq: this.seq })
   }
-  /** For playing in time: all the notes to come, [{id, at, tol, expect}], with the moments at which the microphone should hear them. */
-  follow(plan, id) {
+  /** For playing in time: all the notes to come, [{id, at, tol, expect}], with the moments at which the microphone should hear them.
+   *  `roll`: one after the other, and the music waits for each. */
+  follow(plan, id, roll = false) {
     if (this.listener !== id) return
-    this.wanted = null; this.plan = plan; this.seq++
-    this.worker?.postMessage({ expect: null, plan, seq: this.seq })
+    this.wanted = null; this.plan = plan; this.roll = roll; this.seq++
+    this.worker?.postMessage({ expect: null, plan, roll, seq: this.seq })
   }
   /** Bobo is speaking: strings must be found inside his voice. */
   talking(on) { this.spoken = on; this.worker?.postMessage({ talking: on }) }

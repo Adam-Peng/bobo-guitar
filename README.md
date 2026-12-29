@@ -43,6 +43,7 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 - 麦克风出各种问题时页面怎么说、怎么恢复：先点一下页面，再在控制台运行 `await (await import('/test/microphone.js')).microphone()`，约 13 秒。
 - iPad 的 Safari：在模拟器里打开 `/test/ipad.html?do=ways,play,pegs`，点一下按钮，结果写在页面下方。改过 `js/audio.js` 就要跑：Safari 有自己的规矩（例如开麦克风之前必须先声明 `play-and-record`，否则报 InvalidStateError），Chrome 里测不出来。模拟器里没有真的麦克风声音，`/test/bare.html` 可以对照。
 - `test/course.sh`：机器人在虚拟时钟上弹完全部课程和歌曲，约半分钟。
+- `test/roll.sh`：跟着拍子弹、弹错就停（`{tempo, halt: true}`）。一个假想的孩子按自己的拍子弹完所有歌，不看有没有认出来，约半分钟：`roll` 全弹准，`lost`（弹对却停住）和 `blamed`（弹对却说错）要接近 0；`rollslips` 有弹错、拖拍、抢拍，`stuck` 要是 none。弹的时候喇叭不出节拍声：节拍声碰上还在响的弦，会被当成又弹了一次。
 - 用吉他翻页（`js/signals.js` 听，`js/remote.js` 找按钮）：`SONGS=<声音文件夹> ./test/signals.sh`，约一分半：空弦、敲两下要听得出来，弹歌、说话、拨拨自己的录音不能翻页。`VOICE=1` 只测「拨拨说话时弹弦」。
 - 浏览器打开 `/test/hands.html`，点一下 Start：十个孩子只用吉他走完课程、歌曲、难的那段、衣橱、游戏、调音，约 80 秒，看 `window.report`，`bad` 要是空的。iPad 的 Safari 用 `/test/ipad.html?do=hands`。
 - 浏览器打开 `/test/robots.html`：八个页面同时把课程真的走一遍，约三分钟。`?only=cake&do=tempo` 只跑一首。

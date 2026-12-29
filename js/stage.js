@@ -34,7 +34,7 @@ export class PlayStage {
     this.skip = button(tr('先跳过', 'Skip'), () => s.skip(), { color: INK.bone, ink: INK.text, size: 13, pad: 14 })
     this.hear = button(tr('听一下', 'Hear it'), () => s.demo(), { ic: 'speaker', color: INK.sky, size: 13, pad: 14 })
     this.leave = opts.back
-    this.bar = h('div.bar', this.said, this.skip, this.hear, s.waiting ? helper(() => this.callBobo()) : null, ear(() => hearing() && s.running && !s.listening && !s.demoing))
+    this.bar = h('div.bar', this.said, this.skip, this.hear, s.patient ? helper(() => this.callBobo()) : null, ear(() => hearing() && s.running && !s.listening && !s.demoing))
     this.el = h('div.stage', this.road, this.bar, this.neck.el)
     this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0; this.combo = null; this.onProgress = opts.onProgress; this.keep = opts.keep ?? true
     s.onChange = () => this.update()
@@ -56,7 +56,7 @@ export class PlayStage {
   }
 
   update() {
-    if (this.keep && this.s.waiting && this.s.index !== this.kept) { this.kept = this.s.index; store.keepNotes([...this.s.marks.values()]) }
+    if (this.keep && this.s.patient && this.s.index !== this.kept) { this.kept = this.s.index; store.keepNotes([...this.s.marks.values()]) }
     const s = this.s, cue = s.finished ? null : s.current?.cue ?? null
     if (s.cheers !== this.cheers) {
       this.cheers = s.cheers; this.cheeredAt = performance.now() / 1000; this.neck.cheer(s.lastSpots)
@@ -72,7 +72,7 @@ export class PlayStage {
       this.said.classList.remove('pop'); void this.said.offsetWidth; this.said.classList.add('pop')
       this.fit()
     }
-    const on = s.waiting && !s.finished
+    const on = s.patient && !s.finished
     this.skip.hidden = !(on && (s.misses >= 4 || s.idle))
     this.hear.hidden = !on
     this.hear.disabled = s.demoing
@@ -97,8 +97,10 @@ export class PlayStage {
     for (let b = s.pickup % s.meter; b <= s.chart.length + 0.01; b += s.meter) { const x = X(b) - r - 5 * u; if (x > 0 && x < w) line(c, [[x, gap], [x, gap * 6]], alpha(INK.text, 0.16), 2 * u, 'butt') }
     for (let q = 1; q <= 6; q++) line(c, [[0, Y(q)], [w, Y(q)]], q >= 4 ? '#B98A52' : '#9B98A8', THICK[q] * 0.75 * u, 'butt')
     // The line where notes are played
-    box(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r, alpha(INK.sun, 0.26))
-    c.beginPath(); rr(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r); c.strokeStyle = INK.sun; c.lineWidth = 2.4 * u; c.stroke()
+    // Rolling, it flashes with the beat instead of a click; standing still, it breathes: now it is your turn.
+    const each = s.meter === 6 ? 3 : 1, since = (((pos - s.pickup % s.meter) % each + each) % each) * s.secondsPerBeat, glow = !s.halting || !s.running || s.demoing || s.paused ? 0 : s.stands ? (calm() ? 0.6 : 0.5 - 0.5 * Math.cos(now * 4)) : Math.max(0, 1 - since / 0.22) * 0.8
+    box(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r, alpha(INK.sun, 0.26 + 0.3 * glow))
+    c.beginPath(); rr(c, nowX - r * 1.25, gap * 0.35, r * 2.5, hh - gap * 0.7, r); c.strokeStyle = INK.sun; c.lineWidth = (2.4 + 2.6 * glow) * u; c.stroke()
 
     // A note played by mistake stands on its own string. Close to the right note it moves aside just far enough that both can be read.
     const goal = s.current?.cue.spots[0], odd = goal && s.hint?.spot, slip = odd && { r: r * 0.95, y: Y(odd.string), x: nowX + Math.sqrt(Math.max(0, (r * 2.2) ** 2 - (Y(odd.string) - Y(goal.string)) ** 2)) }
@@ -127,7 +129,7 @@ export class PlayStage {
     this.last = now
     if (B.y === null) { B.y = want; B.v = 0 }
     for (let k = 0; k < 4; k++) { const d = dt / 4; B.v += (-2 * 0.55 * 16.5 * B.v - 16.5 * 16.5 * (B.y - want)) * d; B.y += B.v * d }
-    drawBobo(c, nowX - Math.min(hh * 0.4, 58 * u), B.y, Math.min(hh * 0.44, 62 * u), s.hint ? 'thinking' : s.streak >= 4 || s.finished ? 'happy' : 'idle', now)
+    drawBobo(c, nowX - Math.min(hh * 0.4, 58 * u), B.y, Math.min(hh * 0.44, 62 * u), s.hint || s.stands ? 'thinking' : s.streak >= 4 || s.finished ? 'happy' : 'idle', now)
     const hit = s.lastSpots[0]
     drawSparkle(c, nowX, hit ? Y(hit.string) : hh / 2, hh * 0.8, now - this.cheeredAt)
     if (this.combo && now - this.combo.at < 1.5) this.drawCombo(c, nowX, hh, now - this.combo.at)

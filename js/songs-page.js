@@ -32,7 +32,8 @@ export function songsPage(go) {
     const shut = () => box.remove(), play = mode => { shut(); go('song', s, mode) }
     const box = h('div.veil', { onclick: e => { if (e.target === box) shut() } }, h('div.card.choose.enter', { role: 'dialog', label: tr(s.title) }, cover(s.picture), h('div.what', h('h2', tr(s.title)), h('p', tr(s.from)),
       button(tr('听一听', 'Listen'), () => play({ listen: 1 }), { ic: 'headphones', color: INK.sky, size: 16, pluck: 2 }), button(tr('慢慢弹，等我弹对', 'Take my time'), () => play({ wait: true }), { ic: 'turtle', size: 16, pluck: 1 }),
-      h('div.row', h('span.with', icon('metronome'), tr('跟着拍子', 'In time')), TEMPOS.map((tempo, i) => button(paceOf(tempo), () => play({ tempo }), { ic: store.songBeat(s.id) >= tempo * 100 ? 'yes' : null, color: INK.leaf, size: 14, pad: 13, pluck: 3 + i })))),
+      h('div.row', h('span.with', icon('metronome'), tr('跟着拍子', 'In time')), TEMPOS.map((tempo, i) => button(paceOf(tempo), () => play({ tempo }), { ic: store.songBeat(s.id) >= tempo * 100 ? 'yes' : null, color: INK.leaf, size: 14, pad: 13, pluck: 3 + i }))),
+      store.halts ? h('p.waits', tr('弹错就停下来等你', 'Stops and waits at a wrong note')) : null),
       round('close', shut, tr('关闭', 'Close'), { color: INK.bone, size: 36, pluck: 6 })))
     el.append(box)
   }
@@ -61,7 +62,7 @@ export function songPlay(song, mode, go, last = null) {
     head.hidden = false
     const resume = last?.notes; last = null
     store.place = { at: 'song', id: song.id, mode }
-    swap(new PlayStage({ ...songPiece(song), mode, resume, back: () => go('songs'), onProgress }, s => {
+    swap(new PlayStage({ ...songPiece(song), mode: mode.tempo && store.halts ? { ...mode, halt: true } : mode, resume, back: () => go('songs'), onProgress }, s => {
       store.place = { at: 'songs' }
       if (mode.listen) return go('songs')
       store.finishSong(song.id, s.stars); if (mode.tempo && s.stars >= 2) store.keptBeat(song.id, mode.tempo)

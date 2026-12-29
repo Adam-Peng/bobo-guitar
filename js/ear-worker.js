@@ -4,7 +4,7 @@ import { ClickFinder } from './echo.js'
 import { StringMeter } from './tuning.js'
 import { Signals } from './signals.js'
 
-let ear = null, clicks = null, rate = 48000, seq = 0, base = 0, processed = 0, wanted = null, plan = null, strict = true
+let ear = null, clicks = null, rate = 48000, seq = 0, base = 0, processed = 0, wanted = null, plan = null, roll = false, strict = true
 let signals = null, talking = false
 let level = 0, pitch = 0, clarity = 0, steps = 0, meter = null, tuning = null, still = 0          // how many samples in a row were exactly nothing
 
@@ -13,7 +13,7 @@ function start(sampleRate) {
   ear = new GuitarEar(rate)
   ear.decomposer.warmUp()
   ear.strict = strict
-  if (plan) ear.follow(plan); else ear.setExpect(wanted)
+  if (plan) ear.follow(plan, roll); else ear.setExpect(wanted)
   clicks = new ClickFinder(rate)
   meter = new StringMeter(ear.sampleRate)
   signals = new Signals(ear, s => {
@@ -45,6 +45,6 @@ onmessage = ({ data: m }) => {
   if (m.flush) ear?.flush()
   if ('talking' in m) { talking = m.talking; if (signals) signals.talking = talking }          // Bobo speaks through the loudspeaker
   if ('tune' in m) tuning = m.tune          // the string to measure, as a midi number
-  if ('expect' in m) { seq = m.seq; wanted = m.expect; plan = m.plan ?? null; ear?.follow(plan); ear?.setExpect(wanted) }
+  if ('expect' in m) { seq = m.seq; wanted = m.expect; plan = m.plan ?? null; roll = !!m.roll; ear?.follow(plan, roll); ear?.setExpect(wanted) }
   if (m.clicks) clicks?.expect(m.clicks, delay => postMessage({ delay }))
 }
