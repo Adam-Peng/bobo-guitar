@@ -13,26 +13,44 @@ import { hub } from './audio.js'
 import { voice } from './voice.js'
 import { remote } from './remote.js'
 import { fingerGame, balloonGame, echoGame, tuner } from './games.js'
+import { unwrap } from './hats.js'
+import { sparkle } from './art.js'
 
 export const songPiece = s => ({ chart: s.chart, bpm: s.bpm, meter: s.meter, pickup: s.pickup, tune: s.tune })
 
 export function lesson(l, go, last = null) {
   const steps = l.stages, bar = h('div.steps'), name = h('div.pill.small'), hold = h('main'), prev = round('back', back, tr('上一步', 'Previous step'), { size: 38, pluck: 6 }), head = h('header', round('close', () => go('home'), tr('退出', 'Close'), { size: 38 }), prev, bar, name)
-  let { step = 0, scores = [], tricky = null, outOfTune = false, notes = null } = last ?? {}, now = null
+  let { step = 0, scores = [], tricky = null, outOfTune = false, notes = null } = last ?? {}, now = null, hard = null, alone = false
   if (!steps[step]) step = 0                  // the lesson has changed since
 
   const titleOf = s => s.kind === 'play' ? tr(s.title) : s.kind === 'song' ? tr(findSong(s.song).title) : s.kind === 'meet' ? tr(`认识 ${letterOf(s.spot.midi)}`, `Meet ${letterOf(s.spot.midi)}`)
     : s.kind === 'meetChord' ? tr(`认识 ${CHORDS[s.chord].label} 和弦`, `Meet ${CHORDS[s.chord].label}`) : s.kind === 'tune' ? tr('调音', 'Tune up') : s.kind === 'balloons' ? tr('气球游戏', 'Balloons') : s.kind === 'echo' ? tr('回声游戏', 'Echo') : tr(l.title)
   const total = () => scores.length ? Math.max(1, Math.round(scores.reduce((a, b) => a + (b[1] ?? b), 0) / scores.length)) : 3          // [step, stars]; older copies kept the stars alone
 
-  function played(s) { if (s.trickiest) tricky = s.trickiest; if (s.outOfTune) outOfTune = true; advance(s.stars) }
+  function played(s) {
+    if (s.trickiest) tricky = s.trickiest
+    if (s.outOfTune) outOfTune = true
+    const h = steps[step].kind !== 'meet' && steps[step].kind !== 'meetChord' ? s.hardest : null
+    if (hard?.step === step) hard = null
+    if (h && !(hard?.slips > h.slips)) hard = { step, ...h }
+    advance(s.stars)
+  }
   function advance(stars = null) {
     if (stars !== null) scores = [...scores.filter(x => x[0] !== step), [step, stars]]          // a step done again counts once
-    if (++step < steps.length) return show()
+    step = alone ? steps.length : step + 1; alone = false          // one step done again leads straight back to the stars
+    if (step < steps.length) return show()
     store.finishLesson(l.id, total())
     store.place = { at: 'home' }
+    ending()
+  }
+  const piece = s => s.kind === 'song' ? songPiece(findSong(s.song)) : { chart: new Chart(s.text), bpm: 84 }
+  function ending() {
+    const redo = hard
     head.hidden = true
-    swap(results({ title: tr(l.title), stars: total(), tricky, outOfTune, again() { step = 0; scores = []; tricky = null; outOfTune = false; head.hidden = false; show() }, next: () => go('next', l), home: () => go('home') }))
+    swap(results({ title: tr(l.title), stars: total(), tricky, outOfTune, next: () => go('next', l), home: () => go('home'), tune: () => go('tuner'),
+      // Again means playing again: nobody wants to hear the talk a second time.
+      again() { const at = f => steps.findIndex(s => f(s.kind)), tune = at(k => k === 'play' || k === 'song'); step = Math.max(0, tune < 0 ? at(k => k !== 'talk') : tune); scores = scores.filter(x => x[0] < step); tricky = null; outOfTune = false; hard = null; head.hidden = false; show() },
+      drill: redo && (() => { head.hidden = false; name.textContent = tr('难的那一段', 'The hard bit'); swap(drill(piece(steps[redo.step]), redo, s => { hard = null; tricky = s.trickiest; head.hidden = true; swap(drilled(s, { whole() { step = redo.step; alone = true; head.hidden = false; show() }, next: () => go('next', l), home: () => go('home') })) }, ending, bar.lastChild)) }) }))
   }
   /** One page, or one step, back; from the very first one to the map. */
   function back() {
@@ -45,20 +63,22 @@ export function lesson(l, go, last = null) {
     const resume = notes; notes = null
     store.place = { at: 'lesson', id: l.id, step, scores, tricky, outOfTune }
     switch (s.kind) {
-      case 'talk': return talk(s.pages, () => advance())
-      case 'fingers': return fingerGame(advance, back)
+      case 'talk': return talk(s.pages, () => advance(), onProgress)
+      case 'fingers': return fingerGame(advance, back, onProgress)
       case 'tune': return tuner(true, () => advance(), back)
-      case 'meet': return meet(noteCue(s.spot), played, resume, free, back)
-      case 'meetChord': return meet(chordCue(CHORDS[s.chord]), played, resume, free, back)
-      case 'play': return new PlayStage({ chart: new Chart(s.text), bpm: 84, mode: { wait: true }, resume, back }, played)
-      case 'song': return new PlayStage({ ...songPiece(findSong(s.song)), mode: { wait: true }, resume, back }, x => { store.finishSong(s.song, x.stars); played(x) })
+      case 'meet': return meet(noteCue(s.spot), played, resume, free, back, onProgress)
+      case 'meetChord': return meet(chordCue(CHORDS[s.chord]), played, resume, free, back, onProgress)
+      case 'play': return new PlayStage({ ...piece(s), mode: { wait: true }, resume, back, onProgress }, played)
+      case 'song': return new PlayStage({ ...piece(s), mode: { wait: true }, resume, back, onProgress }, x => { store.finishSong(s.song, x.stars); played(x) })
       case 'balloons': return balloonGame(s.notes, 45, () => advance(3))
-      case 'echo': return echoGame(s.notes, 4, () => advance(3), back)
+      case 'echo': return echoGame(s.notes, 4, () => advance(3), back, onProgress)
     }
   }
+  /** The bar of this step fills up while it is played, so everybody sees how much is left. */
+  const onProgress = p => bar.children[step]?.style.setProperty('--p', p)
   function swap(next) { now?.stop?.(); now = next; free(!!next.free); next.el.classList.add('enter'); hold.replaceChildren(next.el); next.start?.() }
   function show() {
-    bar.replaceChildren(...steps.map((_, i) => h('i' + (i < step ? '.done' : i === step ? '.now' : ''))))
+    bar.replaceChildren(...steps.map((_, i) => h('i' + (i < step ? '.done' : i === step ? '.now' : ''), i === step ? h('b') : null)))
     bar.setAttribute('aria-label', tr(`第 ${step + 1} 步，共 ${steps.length} 步`, `Step ${step + 1} of ${steps.length}`))
     name.textContent = titleOf(steps[step])
     swap(make(steps[step]))
@@ -66,13 +86,22 @@ export function lesson(l, go, last = null) {
   return { el: h('div.page.play', scenery(chapterOf(l).scene), head, hold), start: show, stop: () => now?.stop?.() }
 }
 
-function talk(pages, done) {
+/** Only the two hard bars, three times over. */
+export function drill(piece, { from, to }, done, back, bar = null) {
+  const stage = new PlayStage({ ...piece, chart: piece.chart.part(from, to, 3), pickup: 0, tune: null, mode: { wait: true }, back, keep: false, onProgress: p => bar?.style.setProperty('--p', p) }, done)
+  stage.back = () => { back(); return true }
+  return stage
+}
+/** After the hard bit: now the whole piece is easier. */
+export const drilled = (s, { whole, next = null, home }) => results({ title: tr('难的那一段', 'The hard bit'), stars: s.stars, first: s.firstTry, count: s.beats.length, home, again: null, whole, next })
+
+function talk(pages, done, onProgress) {
   const clock = timers(), art = h('div.card.art'), text = h('div.bubble'), friend = bobo(62)
   let i = 0
   const next = () => { voice.stop(); if (++i < pages.length) show(); else done() }, back = () => { if (!i) return false; voice.stop(); i--; show(); return true }
   function show() {
     const p = pages[i], pic = picture(p)
-    pic.classList.add('enter'); art.replaceChildren(pic); text.textContent = tr(p.text)
+    pic.classList.add('enter'); art.replaceChildren(pic); text.textContent = tr(p.text); onProgress?.((i + 0.5) / pages.length)
     clock.clear()
     clock.after(0.4, () => AUTO ? next() : voice.say(p.text))
     watch()
@@ -85,7 +114,7 @@ function talk(pages, done) {
 }
 
 /** A new note or chord: Bobo plays it, then the child plays it a few times. */
-function meet(cue, done, resume, free, leave) {
+function meet(cue, done, resume, free, leave, onProgress) {
   const clock = timers(), neck = new Neck(), friend = bobo(54), el = h('div.stage')
   let stage = null
   const ring = () => { hub.play(cue); neck.set({ sounding: cue.spots, plucked: hub.now() }) }
@@ -93,7 +122,7 @@ function meet(cue, done, resume, free, leave) {
   const text = s ? (n => `${n}:2 ${n}:2 ${n} ${n} ${n}:2`)(letterOf(s.midi).replace('♯', '#') + octaveOf(s.midi)) : Array(4).fill(`(${c.id}):2`).join(' ')
   function begin() {
     clock.clear(); voice.stop(); hub.silence(); free(false)
-    stage = new PlayStage({ chart: new Chart(text), bpm: 80, mode: { wait: true }, resume, back: leave }, done)
+    stage = new PlayStage({ chart: new Chart(text), bpm: 80, mode: { wait: true }, resume, back: leave, onProgress }, done)
     resume = null; el.replaceWith(stage.el); stage.el.classList.add('enter'); stage.start()
   }
   const open = !cue.spots.some(q => q.string === 6)          // where string 6 is the new note, it cannot mean “back” as well
@@ -110,18 +139,31 @@ function meet(cue, done, resume, free, leave) {
   }
 }
 
-export function results({ title, stars, first = null, count = null, tricky, outOfTune, again, next = null, home }) {
-  const clock = timers(), row = h('div.big', bobo(96, 'happy'), [0, 1, 2].map(i => h('span.star' + (i < stars ? '' : '.off') + (i === 1 ? '.mid' : ''), { style: { '--i': i } }, icon('star'))))
-  const el = h('div.results', confetti(), h('div.card.panel', row, h('h2', tr(PRAISE[Math.max(0, Math.min(2, stars - 1))])),
-    count ? h('p', tr(`一次就弹对 ${first} / ${count} 个音`, `${first} of ${count} right first time`)) : null,
+/** Stars, one after the other, and what to do now. The best next step is the big coral button; every other choice is quieter. */
+export function results({ title, stars, first = null, count = null, tricky, outOfTune, again, next = null, home, drill = null, beat = null, whole = null, tune = null }) {
+  const clock = timers(), friend = bobo(104, 'happy'), shine = sparkle(260), words = h('h2', tr(PRAISE[Math.max(0, Math.min(2, stars - 1))]))
+  const row = h('div.big', h('div.who', friend, shine), [0, 1, 2].map(i => h('span.star' + (i < stars ? '' : '.off') + (i === 1 ? '.mid' : ''), { style: { '--i': i } }, icon('star'))))
+  const wish = [whole && [tr('整首再来', 'The whole song'), whole, 'play'], next && [tr('下一课', 'Next lesson'), next, 'next'], beat && [beat.text, beat.act, 'metronome'], drill && [tr('练难的那段', 'The hard bit'), drill, 'target'], again && [tr('再来一次', 'Again'), again, 'again']].filter(Boolean)
+  // With less than three stars the hard bit comes first, unless a new lesson is waiting anyway.
+  if (!next && stars < 3) { const i = wish.findIndex(w => w[1] === drill); if (i > 0) wish.unshift(...wish.splice(i, 1)) }
+  const quiet = { target: [INK.sun, INK.text], again: [INK.sky, '#fff'], next: [INK.sky, '#fff'], metronome: [INK.leaf, '#fff'] }
+  const buttons = wish.slice(0, 3).map(([text, act, ic], i) => button(text, act, { ic, pluck: i + 1, rest: 1.2, ...(i ? { color: quiet[ic][0], ink: quiet[ic][1], size: 16, pad: 17 } : { size: 20, pad: 24 }) }))
+  const el = h('div.results', confetti(), h('div.card.panel.ending', row, h('div.words', words,
+    count ? h('div.tally', { label: tr(`一次就弹对 ${first} / ${count} 个音`, `${first} of ${count} right first time`) }, h('i', h('b', { style: { width: 100 * first / count + '%' } })), h('span', icon('check', { color: '#14805F' }), `${first} / ${count}`)) : null,
     tricky ? h('p.dark', badge(tricky.finger, 26), h('span', tr(`${letterOf(tricky.midi)}（${tricky.string} 弦 ${tricky.fret} 品）还想再练练`, `${letterOf(tricky.midi)} (string ${tricky.string}, fret ${tricky.fret}) wants more practice`))) : null,
-    outOfTune ? h('p.warn', icon('fork'), h('span', tr('吉他有点跑调，先去调音吧', 'Your guitar has drifted. Time to tune!'))) : null,
-    h('div.row', round('map', home, tr('回地图', 'Map'), { size: 48, pluck: 6, rest: 1.2 }), button(tr('再来一次', 'Again'), again, { ic: 'again', color: INK.sky, pluck: next ? 2 : 1, rest: 1.2 }), next ? button(tr('下一课', 'Next lesson'), next, { ic: 'next', pluck: 1, rest: 1.2 }) : null)))
+    outOfTune ? h('p.warn', icon('fork'), h('span', tr('吉他有点跑调', 'Your guitar has drifted')), tune ? button(tr('去调音', 'Tune it'), tune, { color: INK.sun, ink: INK.text, size: 14, pad: 14, pluck: 4, rest: 1.2 }) : null) : null),
+    h('div.row', round('map', home, tr('回地图', 'Map'), { size: 48, pluck: 6, rest: 1.2 }), buttons.reverse())))
+  /** Enough stars for something new: Bobo puts it on. */
+  function gift() {
+    const hat = unwrap(); if (!hat) return
+    words.className = 'ribbon'; words.replaceChildren(icon('hat'), h('span', tr('拨拨的新装扮：', 'New for Bobo: ') + tr(hat.title))); shine.fire(); hub.cheer()
+  }
   return {
     el,
     start() {
-      if (AUTO) { return void window.bobo.log.push({ title, stars }) }
-      hub.cheer(); clock.after(0.9, () => voice.say(PRAISE[Math.max(0, Math.min(2, stars - 1))]))
+      if (AUTO) { unwrap(); return void window.bobo.log.push({ title, stars }) }
+      for (let i = 0; i < stars; i++) clock.after(0.4 + i * 0.28, () => { hub.playMidi([64, 67, 72][i], undefined, 0.42); if (i === 2) shine.fire() })
+      clock.after(1.35, () => voice.say(PRAISE[Math.max(0, Math.min(2, stars - 1))])); clock.after(stars === 3 ? 3.4 : 3, gift)
     },
     stop() { clock.clear(); voice.stop() },
   }

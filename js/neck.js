@@ -1,9 +1,9 @@
 // The drawn guitar neck with the hand that shows which finger goes where. Port of Views/Neck.swift.
 // By default the thick string is on top and the hand reaches up from below, just as the guitar feels in your arms;
 // settings can flip it to match printed tab, or mirror it for lefties.
-import { OPEN, spot, letterOf } from './music.js'
+import { OPEN, spot, letterOf, firstPosition } from './music.js'
 import { INK, FINGER, mix, alpha, canvas, h, view, calm } from './ui.js'
-import { oval, box, rr, line, grad, write, pick, drawBadge, skin } from './art.js'
+import { oval, box, rr, line, grad, write, pick, drawBadge, drawSparkle, skin } from './art.js'
 import { random } from './synth.js'
 import { store, tr } from './store.js'
 import { describe } from './lines.js'
@@ -52,7 +52,7 @@ export class Neck {
   /** state: target (cue), heard (spot), sounding (spots), plucked (time on the audio clock) */
   constructor({ hand = true, names = false, mastery = null, onTouch = null, cls = '' } = {}) {
     Object.assign(this, { hand, names, mastery, onTouch, target: null, heard: null, sounding: [], plucked: -100 })
-    this.fingers = {}; this.changedAt = 0; this.last = 0
+    this.fingers = {}; this.changedAt = 0; this.last = 0; this.wonAt = -9; this.won = []; this.heardAt = 0
     this.wood = canvas('.wood', (c, w, hh) => this.drawWood(c, new Layout(w, hh, hand)))
     this.live = canvas('.live', (c, w, hh, t) => this.draw(c, new Layout(w, hh, hand), t), { moving: true })
     this.el = h('div.neck' + cls, { role: 'img', label: tr('吉他指板', 'Guitar neck') }, this.wood, this.live)
@@ -63,8 +63,11 @@ export class Neck {
   }
   set(state) {
     if ('target' in state && state.target !== this.target) { this.changedAt = performance.now() / 1000; this.el.setAttribute('aria-label', state.target ? describe(state.target) : tr('吉他指板', 'Guitar neck')) }
+    if ('heard' in state && state.heard !== this.heard) this.heardAt = performance.now() / 1000
     Object.assign(this, state)
   }
+  /** Played right: stars fly from the very fingertip. */
+  cheer(spots) { this.won = spots; this.wonAt = performance.now() / 1000 }
 
   drawWood(c, l) {
     const { w, hh } = l, u = view.u, r = u * 14
@@ -116,12 +119,29 @@ export class Neck {
     }
     if (this.hand) this.drawFingers(c, l, dt)
     if (cue) this.drawPluck(c, l, t - this.changedAt)
-    if (this.heard) {
-      const s = this.heard, p = l.point(s), d = l.gap * 1.25, x = s.fret ? p.x : l.fx(l.nut * 1.25)
-      oval(c, x - d / 2, p.y - d / 2, d, d, 'rgba(255,255,255,.92)')
-      c.save(); c.setLineDash([5 * u, 4 * u]); c.beginPath(); c.arc(x, p.y, d / 2 - 1.5 * u, 0, 7); c.strokeStyle = INK.text; c.lineWidth = 3 * u; c.lineCap = 'butt'; c.stroke(); c.restore()
-      write(c, letterOf(s.midi), x, p.y, d * 0.46, INK.text)
+    if (this.heard) this.drawHeard(c, l, t)
+    if (t - this.wonAt < 0.75) for (const s of this.won) {
+      const p = l.point(s, this.won), x = s.fret ? p.x : l.pluckX
+      drawSparkle(c, x, p.y, l.gap * (this.won.length > 1 ? 2.6 : 4.4), t - this.wonAt, s.finger ? FINGER[s.finger] : INK.sun)
     }
+  }
+  /** Where the sound came from, and an arrow from there to where it should be: this has to be clear without reading a word. */
+  drawHeard(c, l, t) {
+    const s = this.heard, want = this.target?.spot, u = view.u, p = l.point(s), d = l.gap * 1.25, x = s.fret ? p.x : l.fx(l.nut * 1.25), open = want && !want.fret
+    if (want) {
+      const q = l.point(want), to = [open ? l.pluckX : q.x, q.y], far = Math.hypot(to[0] - x, to[1] - p.y)
+      if (far > l.gap * 0.5) {
+        const nx = (to[0] - x) / far, ny = (to[1] - p.y) / far, side = l.thinOnTop ? 1 : -1, bend = Math.min(l.gap * 1.5, far * 0.32) * side * Math.abs(nx)
+        const a = [x + nx * d * 0.5, p.y + ny * d * 0.5], b = [to[0] - nx * l.gap * 0.78, to[1] - ny * l.gap * 0.78 + bend * 0.25], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + bend]
+        const at = k => [0, 1].map(i => (1 - k) ** 2 * a[i] + 2 * k * (1 - k) * m[i] + k * k * b[i]), grown = calm() ? 1 : Math.min(1, (t - this.heardAt) / 0.35), end = at(grown), before = at(Math.max(0, grown - 0.08)), way = Math.atan2(end[1] - before[1], end[0] - before[0])
+        const shaft = Array.from({ length: 21 }, (_, i) => at(grown * i / 20)), head = (r, col) => { c.save(); c.translate(...end); c.rotate(way); c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.7, -r * 0.85); c.lineTo(-r * 0.7, r * 0.85); c.closePath(); c.fillStyle = col; c.strokeStyle = col; c.lineJoin = 'round'; c.lineWidth = r * 0.35; c.fill(); c.stroke(); c.restore() }
+        line(c, shaft, INK.text, 10 * u); head(12.5 * u, INK.text)
+        line(c, shaft, '#FFE08A', 5.5 * u); head(8.5 * u, '#FFE08A')
+      }
+    }
+    oval(c, x - d / 2, p.y - d / 2, d, d, 'rgba(255,255,255,.94)')
+    c.save(); c.setLineDash([5 * u, 4 * u]); c.beginPath(); c.arc(x, p.y, d / 2 - 1.5 * u, 0, 7); c.strokeStyle = INK.text; c.lineWidth = 3 * u; c.lineCap = 'butt'; c.stroke(); c.restore()
+    write(c, letterOf(s.midi), x, p.y, d * 0.46, INK.text)
   }
 
   drawStrings(c, l, t) {
@@ -154,7 +174,7 @@ export class Neck {
     const d = l.gap * 0.84
     for (let s = 1; s <= 6; s++) for (let f = 0; f <= 4; f++) {
       const v = this.mastery(OPEN[s] + f)
-      if (v === null) continue
+      if (v === null || firstPosition(OPEN[s] + f).string !== s) continue          // B is taught on string 2, not on string 3 as well
       const p = l.point(spot(s, f)), mid = v >= 0.6 && v < 0.85
       oval(c, p.x - d / 2, p.y - d / 2, d, d, v >= 0.85 ? INK.leaf : mid ? INK.sun : INK.coral)
       write(c, letterOf(OPEN[s] + f), p.x, p.y, l.gap * 0.42, mid ? INK.text : '#fff')

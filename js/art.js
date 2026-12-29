@@ -1,7 +1,8 @@
 // Bobo, the landscapes, the song covers and the celebrations, all drawn in code. Port of Views/Theme.swift and SongsView.swift.
-import { INK, mix, alpha, canvas, calm, h, px, FONT } from './ui.js'
+import { INK, mix, alpha, canvas, calm, h, px, FONT, animate } from './ui.js'
 import { random } from './synth.js'
 import { store } from './store.js'
+import { findHat } from './hats.js'
 
 const TAU = Math.PI * 2
 export const oval = (c, x, y, w, hh, fill) => { c.beginPath(); c.ellipse(x + w / 2, y + hh / 2, Math.max(0, w / 2), Math.max(0, hh / 2), 0, 0, TAU); c.fillStyle = fill; c.fill() }
@@ -32,7 +33,7 @@ export function pick(c, x, y, w, hh) {
 
 // Bobo. Moods: idle, listening, happy, thinking, sleepy
 
-export function drawBobo(c, cx, cy, size, mood, time) {
+export function drawBobo(c, cx, cy, size, mood, time, hat = findHat(store.hat)) {
   const k = size / 100, happy = mood === 'happy'
   const bounce = happy ? Math.abs(Math.sin(time * 6)) * 12 : Math.sin(time * 2.2) * 1.6
   const tilt = mood === 'thinking' ? 7 : mood === 'listening' ? Math.sin(time * 2.4) * 5 : Math.sin(time * 1.3) * 2
@@ -72,14 +73,15 @@ export function drawBobo(c, cx, cy, size, mood, time) {
     c.beginPath(); c.arc(0, -14, 47, 195 * Math.PI / 180, 345 * Math.PI / 180); c.strokeStyle = INK.text; c.lineWidth = 6; c.lineCap = 'round'; c.stroke()
     for (const s of [-1, 1]) { box(c, s * 47 - 8, -26, 16, 26, 7, INK.sky); box(c, s * 47 - 4, -21, 8, 16, 4, 'rgba(255,255,255,.5)') }
   }
+  hat?.draw(c)
   c.restore()
 }
 /** Bobo as an element; change `el.mood` at any time. */
 export function bobo(size, mood = 'idle') {
-  const el = canvas('.bobo', (c, w, hh, t) => drawBobo(c, w / 2, hh / 2, w / 1.5, el.mood, calm() ? 1 : t), { moving: true, fps: 30 })
+  const el = canvas('.bobo', (c, w, hh, t) => { c.translate(0, hh * 0.14); drawBobo(c, w / 2, hh / 2, w / 2, el.mood, calm() ? 1 : t, 'hat' in el ? el.hat : undefined) }, { moving: true, fps: 30 })
   el.mood = mood
-  el.style.width = el.style.height = px(size * 1.5)
-  el.style.margin = px(-size * 0.12)
+  el.style.width = el.style.height = px(size * 2)          // room for a tall hat
+  el.style.margin = `${px(-size * 0.65)} ${px(-size * 0.37)} ${px(-size * 0.09)}`
   return el
 }
 
@@ -100,32 +102,57 @@ function ridge(x, layer, hh) {
 }
 const shade = (c, color, blur, dy, d) => { c.shadowColor = color; c.shadowBlur = blur * 2 * d; c.shadowOffsetY = dy * d }
 
+const cloud = (c, x, y, q) => {
+  c.beginPath(); rr(c, x, y, q, q * 0.26, q * 0.13)
+  for (const [dx, dy, z] of [[0.32, 0.02, 0.16], [0.6, -0.02, 0.2]]) { c.moveTo(x + q * (dx + z), y + q * dy); c.arc(x + q * dx, y + q * dy, q * z, 0, TAU) }
+  c.fillStyle = 'rgba(255,255,255,.88)'; c.fill()
+}
+/** The sun of a scene, or its moon and stars */
+function drawLight(c, w, hh, scene) {
+  const x = w * 0.74, y = hh * 0.19, r = hh * 0.09
+  if (scene === 'night') {
+    const rnd = random(SEEDS.night + 99), between = (p, q) => p + rnd() * (q - p)
+    for (let i = 0; i < 60; i++) { const q = between(0.6, 2.2) * hh / 390; oval(c, between(0, w), between(0, hh * 0.5), q, q, `rgba(255,255,255,${between(0.4, 1)})`) }
+    c.beginPath(); c.arc(x, y, r, 0.35, 5.0); c.quadraticCurveTo(x - r * 0.35, y + r * 0.05, x + r * Math.cos(0.35), y + r * Math.sin(0.35)); c.fillStyle = '#FFF0B8'; c.fill()          // a crescent moon
+  } else { oval(c, x - r * 1.55, y - r * 1.55, r * 3.1, r * 3.1, 'rgba(255,255,255,.22)'); oval(c, x - r, y - r, 2 * r, 2 * r, scene === 'desert' ? '#FFF1C4' : '#FFE08A') }
+}
+/** A still sky for the pages; `other` and `t` blend it into the next one, for the map, whose clouds move by themselves. */
+export function drawSky(c, w, hh, scene, { other = scene, t = 0, clouds = true } = {}) {
+  const k = SCENES[scene], o = SCENES[other], d = c.getTransform().a
+  const between2 = i => mix(mix(k[i], o[i], t), '#ffffff', scene === other || other === 'night' || scene === 'night' ? 0 : Math.round(9 * Math.sin(Math.PI * t)) / 30)          // blue and orange must not meet in grey
+  c.fillStyle = grad(c, 0, 0, 0, hh, between2(0), [0.62, between2(1)], between2(1)); c.fillRect(0, 0, w, hh)
+  if (scene === other || t === 0) drawLight(c, w, hh, scene)
+  else { c.save(); c.globalAlpha = 1 - t; drawLight(c, w, hh, scene); c.globalAlpha = t; drawLight(c, w, hh, other); c.restore() }
+  if (!clouds || scene === 'night') return
+  const rnd = random(SEEDS[scene] + 99), between = (p, q) => p + rnd() * (q - p)
+  c.save(); shade(c, 'rgba(0,0,0,.08)', 4, 3, d)
+  for (let i = 0; i < 4; i++) { const x = w * (0.08 + 0.26 * i) + between(-20, 20), y = hh * between(0.09, 0.3); cloud(c, x, y, hh * between(0.2, 0.32)) }
+  c.restore()
+}
+/** The sky behind the map. It moves slower than the ground, its clouds drift, and it turns into the next one on the way. sky.at(scroll, [scene, scene, share]) */
+export function travellingSky(w, hh) {
+  const n = 7, rnd = random(41), span = Math.max(w, hh * 1.3) * 1.35, big = Math.min(hh, w * 0.8), el = h('div.travel'), back = canvas('.fillsky', (c, cw, ch) => drawSky(c, cw, ch, place[0], { other: place[1], t: place[2], clouds: false }), { sharp: 1.5 })
+  let place = ['meadow', 'meadow', 0], scroll = 0
+  const drops = Array.from({ length: n }, (_, i) => {
+    const q = big * (0.15 + 0.17 * rnd()), depth = 0.1 + 0.5 * q / big, d = Math.min(2, devicePixelRatio || 1), e = h('canvas.cloud', { width: Math.round((q + 16) * d), height: Math.round((q * 0.56 + 16) * d), style: { width: q + 16 + 'px', height: q * 0.56 + 16 + 'px', top: hh * (0.06 + 0.3 * rnd()) + 'px' } }), g = e.getContext('2d')
+    g.scale(d, d); shade(g, 'rgba(0,0,0,.08)', 4, 3, d); cloud(g, 8, 8 + q * 0.23, q)
+    return { e, q, x: span * (i + 0.6 * rnd()) / n, depth, speed: hh * 0.011 * (0.6 + 0.8 * depth) }
+  })
+  el.append(back, h('div.clouds', drops.map(o => o.e)))
+  animate(el, t => { for (const o of drops) { const x = ((o.x + (calm() ? 0 : t * o.speed) - scroll * o.depth) % span + span) % span - o.q - 16; o.e.style.transform = `translate3d(${x.toFixed(1)}px,0,0)` } })
+  el.at = (s, next) => {
+    scroll = s
+    if (next.every((v, i) => v === place[i])) return
+    place = next; back.paint(); el.lastChild.style.opacity = 1 - 0.75 * ((next[0] === 'night') * (1 - next[2]) + (next[1] === 'night') * next[2])
+  }
+  return el
+}
+
 /** `start` says where this piece begins along the long journey, so the hills line up with the neighbouring pieces. */
-export function drawScene(c, w, hh, scene, { start = 0, before = scene, after = scene } = {}) {
+export function drawScene(c, w, hh, scene, { start = 0, before = scene, after = scene, sky = true } = {}) {
   const k = SCENES[scene], b = SCENES[before], a = SCENES[after], d = c.getTransform().a
   const across = i => grad(c, 0, 0, w, 0, [0, mix(b[i], k[i], 0.5)], [0.16, k[i]], [0.84, k[i]], [1, mix(k[i], a[i], 0.5)])
-  c.fillStyle = across(0); c.fillRect(0, 0, w, hh)
-  // The lower sky fades in from above.
-  const strip = document.createElement('canvas'); strip.width = Math.max(1, Math.round(w / 4)); strip.height = Math.max(1, Math.round(hh / 4))
-  const s = strip.getContext('2d'); s.scale(0.25, 0.25); s.fillStyle = across(1); s.fillRect(0, 0, w, hh)
-  s.globalCompositeOperation = 'destination-in'; s.fillStyle = grad(s, 0, 0, 0, hh * 0.62, 'rgba(0,0,0,0)', '#000'); s.fillRect(0, 0, w, hh)
-  c.drawImage(strip, 0, 0, w, hh)
-
-  const rnd = random(SEEDS[scene] + 99), between = (p, q) => p + rnd() * (q - p), sun = [w * 0.74 - hh * 0.09, hh * 0.1, hh * 0.18]
-  if (scene === 'night') {
-    for (let i = 0; i < 60; i++) { const r = between(0.6, 2.2) * hh / 390; oval(c, between(0, w), between(0, hh * 0.5), r, r, `rgba(255,255,255,${between(0.4, 1)})`) }
-    const r = sun[2] / 2, x = sun[0] + r, y = sun[1] + r                                  // a crescent moon
-    c.beginPath(); c.arc(x, y, r, 0.35, 5.0); c.quadraticCurveTo(x - r * 0.35, y + r * 0.05, x + r * Math.cos(0.35), y + r * Math.sin(0.35)); c.fillStyle = '#FFF0B8'; c.fill()
-  } else {
-    oval(c, sun[0] - hh * 0.05, sun[1] - hh * 0.05, sun[2] + hh * 0.1, sun[2] + hh * 0.1, 'rgba(255,255,255,.22)')
-    oval(c, ...sun, sun[2], scene === 'desert' ? '#FFF1C4' : '#FFE08A')
-    for (let i = 0; i < 4; i++) {
-      const x = w * (0.08 + 0.26 * i) + between(-20, 20), y = hh * between(0.09, 0.3), q = hh * between(0.2, 0.32)
-      c.save(); shade(c, 'rgba(0,0,0,.08)', 4, 3, d); c.beginPath(); rr(c, x, y, q, q * 0.26, q * 0.13)
-      for (const [dx, dy, z] of [[0.32, 0.02, 0.16], [0.6, -0.02, 0.2]]) { c.moveTo(x + q * (dx + z), y + q * dy); c.arc(x + q * dx, y + q * dy, q * z, 0, TAU) }
-      c.fillStyle = 'rgba(255,255,255,.88)'; c.fill(); c.restore()
-    }
-  }
+  if (sky) drawSky(c, w, hh, scene)
   const deco = random(SEEDS[scene] * 7919 + 3)
   for (let layer = 0; layer < 3; layer++) {
     c.save(); shade(c, 'rgba(0,0,0,.13)', 7, -3, d)

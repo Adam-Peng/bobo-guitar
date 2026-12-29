@@ -13,22 +13,23 @@ import { songsPage, songPlay } from './songs-page.js'
 import { parents, install, canInstall, installed } from './parents.js'
 import { keepNew, waiting, restart } from './update.js'
 import { remote } from './remote.js'
+import { wardrobe } from './wardrobe.js'
 
 const app = document.getElementById('app'), query = new URLSearchParams(location.search)
 let now = null, place = ['home']
 
 // For tests: ?robot plays the guitar by itself, ?auto also walks through the course, ?open=lesson:buns goes straight to a page.
 if (query.has('robot')) hub.robot = new RobotGuitar(Number(query.get('slips') ?? 0.12))
-if (query.has('fresh')) store.saved = Object.assign(store.saved, { lessonStars: {}, songStars: {}, notes: {}, seconds: {}, best: {}, place: null, cleared: Date.now(), welcomed: false })
+if (query.has('fresh')) store.saved = Object.assign(store.saved, { lessonStars: {}, songStars: {}, songBeat: {}, hat: '', hatsSeen: 0, notes: {}, seconds: {}, best: {}, place: null, cleared: Date.now(), welcomed: false })
 for (const k of (query.get('set') || '').split(',').filter(Boolean)) store[k.replace('!', '')] = !k.startsWith('!')
 if (query.has('lang')) store.language = query.get('lang')
 
 const PAGES = {
-  home: () => home(go), lesson: (l, last) => lesson(l, go, last), songs: () => songsPage(go), song: (s, mode, last) => songPlay(s, mode, go, last), games: () => gamesMenu(go),
+  home: () => home(go), hats: () => wardrobe(go), lesson: (l, last) => lesson(l, go, last), songs: () => songsPage(go), song: (s, mode, last) => songPlay(s, mode, go, last), games: () => gamesMenu(go),
   balloons: () => arcade('balloons', go), echo: () => arcade('echo', go), parents: () => parents(go, () => show(place)), welcome, mic: micHelp, back, install: () => ({ el: sheet('', 'seaside', () => go('parents'), h('div.results', install(() => go('parents')))) }),
   tuner: () => { const t = tuner(false, () => go('home'), () => go('home')); const el = sheet(tr('调音', 'Tuner'), 'night', () => go('home'), t.el); delete el.querySelector('header .round').dataset.pluck; return { ...t, el } },
 }
-const KEPT = new Set(['home', 'songs', 'games', 'balloons', 'echo', 'tuner', 'parents'])
+const KEPT = new Set(['home', 'hats', 'songs', 'games', 'balloons', 'echo', 'tuner', 'parents'])
 const LISTENS = new Set(['lesson', 'song', 'balloons', 'echo', 'tuner'])
 
 function show(where) {
@@ -197,7 +198,7 @@ else {
 }
 
 if ('serviceWorker' in navigator && !window.claude && !query.has('nosw')) {
-  const free = () => ['home', 'songs', 'games', 'back', 'install', 'mic'].includes(place[0]) && document.activeElement?.tagName !== 'INPUT'
+  const free = () => ['home', 'hats', 'songs', 'games', 'back', 'install', 'mic'].includes(place[0]) && document.activeElement?.tagName !== 'INPUT'
   navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).then(r => keepNew(r, free)).catch(e => console.warn('Offline use:', e.message))
 }
 export { round }

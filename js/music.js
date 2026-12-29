@@ -64,6 +64,15 @@ export class Chart {
     this.length = t
     this.playable = this.beats.filter(b => b.cue.spots.length)
   }
+  /** The bars from beat `from` up to beat `to`, `times` over: for practising just the hard bit. */
+  part(from, to, times = 1) {
+    const some = this.beats.filter(b => b.start >= from - 0.01 && b.start < to - 0.01), c = Object.create(Chart.prototype)
+    c.beats = []
+    for (let k = 0; k < times; k++) for (const b of some) c.beats.push({ ...b, id: c.beats.length, start: b.start - from + k * (to - from) })
+    c.length = times * (to - from)
+    c.playable = c.beats.filter(b => b.cue.spots.length)
+    return c
+  }
 }
 
 /** A line the app plays along with, such as the tune over a chord song. Any pitch is allowed. */

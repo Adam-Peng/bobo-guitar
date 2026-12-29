@@ -31,7 +31,7 @@ export function measure() {
   view.u = Math.min(1.75, Math.max(0.7, Math.min(Math.max(view.w, view.h) / 812, Math.min(view.w, view.h) / 375)))
   root.style.width = view.w + 'px'; root.style.height = view.h + 'px'
   root.style.setProperty('--u', view.u + 'px')
-  root.classList.toggle('turned', view.turned); root.classList.toggle('tall', view.tall)
+  root.classList.toggle('turned', view.turned); root.classList.toggle('tall', view.tall); root.classList.toggle('short', view.h / view.u < 520)
 }
 
 /** h('div.card.big', {onclick, style: {...}, fs: 16, fw: 900}, children...) */

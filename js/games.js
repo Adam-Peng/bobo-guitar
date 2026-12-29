@@ -1,7 +1,7 @@
 // The games and the tuner. Port of Views/Games.swift.
 import { OPEN, letterOf, firstPosition, noteCue } from './music.js'
-import { INK, FINGER, mix, alpha, h, view, button, round, badge, canvas, icon, timers, animate, pill, px, keyed, keySign } from './ui.js'
-import { bobo, sparkle, drawHand, BONES, oval, poly, write, grad, pick, box, drawBobo } from './art.js'
+import { INK, FINGER, mix, alpha, h, view, button, round, badge, canvas, icon, timers, animate, calm, pill, px, keyed, keySign } from './ui.js'
+import { bobo, sparkle, drawHand, BONES, oval, poly, write, grad, pick, box, line, drawBobo } from './art.js'
 import { Neck, THICK } from './neck.js'
 import { ear, listening, hearing, AUTO } from './stage.js'
 import { store, tr } from './store.js'
@@ -16,10 +16,10 @@ import { confetti } from './art.js'
 const any = a => a[Math.floor(Math.random() * a.length)], shuffled = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1])
 
 /** "Which one is finger two?" */
-export function fingerGame(done, back = null) {
+export function fingerGame(done, back = null, onProgress = null) {
   const clock = timers(), order = [...shuffled([1, 2, 3, 4]), ...shuffled([1, 2, 3, 4]).slice(0, 2)]
   let i = 0, slips = 0, right = null, wrong = null, wrongAt = -9
-  const stars = sparkle(220), friend = bobo(64), big = h('div.ask'), dots = h('div.dots'), what = h('b')
+  const stars = sparkle(220), friend = bobo(54), big = h('div.ask'), dots = h('div.dots'), what = h('b')
   const hand = canvas('.fill', (c, w, hh, t) => {
     const k = Math.min(w / 220, hh / 250); c.translate((w - 220 * k) / 2, (hh - 250 * k) / 2); c.scale(k, k)
     const q = t - wrongAt
@@ -44,7 +44,7 @@ export function fingerGame(done, back = null) {
   }
   function show() {
     const f = order[i]
-    friend.mood = 'idle'
+    friend.mood = 'idle'; onProgress?.(i / order.length)
     big.replaceChildren(badge(f, 84)); big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop')
     what.textContent = tr(`${f} 号手指`, `finger ${f}`)
     dots.replaceChildren(...order.map((_, k) => h('i' + (k < i ? '.done' : ''))))
@@ -93,13 +93,19 @@ export function balloonGame(notes, seconds, done, { inset = false } = {}) {
     let m = any(notes); while (notes.length > 1 && last && m === last.spot.midi) m = any(notes)
     const s = firstPosition(m); if (!s) return
     const first = !lowest()
-    balloons.push({ id: counter++, spot: s, cue: noteCue(s), x: 0.12 + Math.random() * 0.76, born: lastBorn = secs(), life: 14, popped: 0 })
+    balloons.push({ id: counter++, spot: s, cue: noteCue(s), x: room(), born: lastBorn = secs(), life: 14, popped: 0 })
     if (first) aim()
   }
+  /** Of a few random places the one farthest from the other balloons, so no letter is ever covered. */
+  function room() {
+    const taken = balloons.filter(b => !b.popped).map(b => b.x), space = x => Math.min(1, ...taken.map(q => Math.abs(q - x)))
+    return Array.from({ length: 12 }, () => 0.12 + Math.random() * 0.76).reduce((a, b) => space(b) > space(a) ? b : a)
+  }
   function pop(m) {
-    const b = balloons.find(q => !q.popped && q.spot.midi === m)          // any balloon on screen may be popped
+    // Any balloon on screen may be popped, and by any note with its letter: the balloon does not say which G it means.
+    const up = balloons.filter(q => !q.popped), b = up.find(q => q.spot.midi === m) ?? up.find(q => (q.spot.midi - m) % 12 === 0)
     if (!b || over) return
-    b.popped = secs(); neck.set({ sounding: [b.spot], plucked: hub.now() })
+    b.popped = secs(); neck.set({ sounding: [b.spot.midi === m ? b.spot : firstPosition(m) ?? b.spot], plucked: hub.now() })
     count.textContent = ++score; count.classList.remove('pop'); void count.offsetWidth; count.classList.add('pop')
     aim()
   }
@@ -130,21 +136,24 @@ function drawBalloon(c, w, hh, text, color, first) {
 }
 
 /** Bobo plays a little phrase; the child plays it back. */
-export function echoGame(notes, rounds, done, back = null) {
+export function echoGame(notes, rounds, done, back = null, onProgress = null) {
   const id = Symbol('echo'), clock = timers()
   let phrase = [], at = 0, mine = false, roundNo = 1, showing = null, peek = true, slips = 0, began = 0
-  const friend = bobo(84), stars = sparkle(170), title = h('h2'), row = h('div.phrase'), no = h('span')
+  const friend = bobo(74), stars = sparkle(170), title = h('h2'), row = h('div.phrase'), no = h('span')
   const neck = new Neck({ names: true, onTouch: store.touchPlay ? s => { if (!mine || at >= phrase.length) return; hub.play(noteCue(s)); s.midi === phrase[at].spot.midi ? hit() : miss() } : null })
   const again = round('again', () => begin(), tr('再听一遍', 'Hear again'), { color: INK.sky, ink: '#fff', size: 40 }), eye = round('eye', () => { peek = !peek; look() }, tr('提示', 'Hints'), { size: 40 })
   function look() {
     title.textContent = mine ? tr('轮到你啦！照样弹一遍', 'Your turn! Play it back') : tr('仔细听……', 'Listen carefully…')
     no.textContent = tr(`第 ${roundNo} 关`, `Round ${roundNo}`)
-    row.replaceChildren(...phrase.map((c, i) => h('i' + (i < at ? '.done' : mine && i === at ? '.now' : ''), i < at ? icon('check') : peek ? letterOf(c.spot.midi) : '?')))
+    // High notes stand higher, so the tune can be seen as well as heard.
+    const all = [...new Set(phrase.map(c => c.spot.midi))].sort((a, b) => a - b), high = c => all.length > 1 ? all.indexOf(c.spot.midi) / (all.length - 1) : 0.5
+    row.replaceChildren(...phrase.map((c, i) => h('i' + (i < at ? '.done' : mine && i === at ? '.now' : '') + (c === showing ? '.sings' : ''), { style: { '--high': peek ? high(c) : 0.5 } }, i < at ? icon('check') : peek ? letterOf(c.spot.midi) : '?')))
     again.disabled = !mine; eye.replaceChildren(icon(peek ? 'eye' : 'eyeoff')); eye.setAttribute('aria-pressed', peek)
     neck.set({ target: peek ? (mine ? phrase[at] ?? null : showing) : null, sounding: showing ? showing.spots : [] })
   }
   const show = c => { showing = c; neck.set({ plucked: hub.now() }); look() }
   function newRound() {
+    if (rounds) onProgress?.((roundNo - 1) / rounds)
     const n = Math.min(6, 1 + Math.floor((roundNo + 1) / 2)); let last = -1
     phrase = Array.from({ length: n }, () => { let m = any(notes); while (notes.length > 1 && m === last) m = any(notes); last = m; return noteCue(firstPosition(m)) })
     begin()
@@ -188,19 +197,58 @@ export function tuner(guided, done, back = null) {
   const id = Symbol('tuner'), clock = timers(), t = new Tuning(), good = t.good
   let quiet = 0
   const secs = () => performance.now() / 1000, live = () => t.live(secs())
-  const friend = bobo(78, 'listening'), text = h('h2'), row = h('div.strings'), stars = sparkle(120)
+  const friend = bobo(64, 'listening'), text = h('h2'), row = h('div.strings'), stars = sparkle(120), shine = sparkle(230)
+  // Turning the peg the wrong way shows at once: the sound moves off instead of coming closer.
+  const way = { sign: 0, best: 0, peak: 0, worse: 0 }, astray = () => way.worse > 0.5
+  function watchWay() {
+    if (!live() || !/low|high/.test(t.state(secs()))) return
+    const a = Math.abs(t.shown), sign = Math.sign(t.shown)
+    if (sign !== way.sign || a < way.best || a < way.peak - 8) { way.sign = sign; way.best = way.peak = a; way.worse = 0 } else { way.peak = Math.max(way.peak, a); way.worse = a > way.best + 25 ? way.worse + 0.045 : 0 }
+  }
   let drawn = 0
-  const gauge = canvas('.gauge', (c, w, hh) => {
-    const u = view.u, y = hh * 0.62; if (t.state(secs()) !== 'wait') drawn += (t.off - drawn) * 0.25
-    box(c, w * 0.02, y - 10 * u, w * 0.96, 20 * u, 20 * u, grad(c, 0, 0, w, 0, [0, INK.sky], [0.46, INK.leaf], [0.54, INK.leaf], [1, INK.coral])); box(c, w / 2 - 3 * u, y - 19 * u, 6 * u, 38 * u, 6 * u, '#fff')
-    const x = w / 2 + w * 0.46 * drawn / 120, d = 38 * u, top = hh * 0.3 - d / 2
-    pick(c, x - d / 2, top, d, d * 1.05); c.fillStyle = live() ? INK.coral : '#C9C8D2'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2.5 * u; c.stroke()
+  /** A big half circle: the middle is right, and near the middle a small turn already moves the needle well. */
+  const gauge = canvas('.gauge', (c, w, hh, now) => {
+    const state = t.state(secs()), on = live(), fine = state === 'good' || state === 'here', to = Math.sign(t.off) * (Math.abs(t.off) / 120) ** 0.62
+    drawn += ((state === 'good' || state === 'wait' ? 0 : to) - drawn) * (state === 'wait' ? 0.08 : 0.22)
+    const r = Math.min(w * 0.405, hh * 0.8), x = w / 2, y = Math.min(hh * 0.93, hh / 2 + r * 0.56), band = r * 0.17, up = -Math.PI / 2, wide = 1.36
+    const arc = (from, to, color, thick, cap = 'butt') => { c.beginPath(); c.arc(x, y, r, up + from * wide, up + to * wide); c.strokeStyle = color; c.lineWidth = thick; c.lineCap = cap; c.stroke() }
+    arc(-1, 1, 'rgba(42,42,72,.07)', band * 1.5, 'round')
+    arc(-1, 0, '#A9C5F4', band, 'round'); arc(0, 1, '#FFB9AE', band, 'round'); arc(-0.13, 0.13, INK.leaf, band * 1.25)
+    // Little arrows run the way the sound has to go.
+    if (on && !fine) { const s = drawn < 0 ? 1 : -1; for (let i = 0; i < 3; i++) { const q = 0.82 - 0.24 * i, k = calm() ? 1 : 0.35 + 0.65 * Math.max(0, Math.sin(now * 5 + i * 1.1)), a = up - s * q * wide, d = band * 0.26
+      if (q < 0.2) continue; c.save(); c.translate(x + Math.cos(a) * r, y + Math.sin(a) * r); c.rotate(a + Math.PI / 2); c.globalAlpha = k; c.beginPath(); c.moveTo(-d * s, -d); c.lineTo(d * s, 0); c.lineTo(-d * s, d); c.strokeStyle = '#fff'; c.lineWidth = d * 0.75; c.lineCap = c.lineJoin = 'round'; c.stroke(); c.restore() } }
+    const a = up + drawn * wide, d = band * 2.5
+    c.save(); c.translate(x + Math.cos(a) * r, y + Math.sin(a) * r); c.rotate(a + Math.PI / 2)
+    pick(c, -d / 2, -d * 0.5, d, d * 1.05); c.fillStyle = fine ? INK.leaf : on ? INK.coral : '#C9C8D2'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = d * 0.09; c.stroke(); c.restore()
+    // The name of the string, and one big sign: higher, lower, or right.
+    const size = r * 0.62, col = fine ? '#14805F' : INK.text
+    write(c, letterOf(OPEN[t.string]), x, y - r * 0.36, size, col)
+    if (on && !fine && /low|high/.test(state)) { const s = t.shown < 0 ? -1 : 1, q = r * 0.13, X = x + size * 0.72, Y = y - r * 0.36 + (calm() ? 0 : s * Math.sin(now * 6) * r * 0.03), color = s < 0 ? INK.sky : INK.coral; line(c, [[X, Y - s * q], [X, Y + s * q]], color, r * 0.075); line(c, [[X - q * 0.75, Y + s * q * 0.25], [X, Y + s * q], [X + q * 0.75, Y + s * q * 0.25]], color, r * 0.075) }
+    if (fine) line(c, [[x + size * 0.55, y - r * 0.36], [x + size * 0.68, y - r * 0.27], [x + size * 0.92, y - r * 0.5]], INK.leaf, r * 0.08)
   }, { moving: true })
+  /** The head of the guitar: which peg belongs to this string. */
+  const pegAt = (s, w, hh) => { const left = s >= 4, i = left ? 6 - s : s - 1, k = store.lefty ? !left : left; return [w / 2 + (k ? -1 : 1) * w * 0.35, hh * (0.72 - 0.265 * i)] }
+  const pegs = canvas('.pegs', (c, w, hh, now) => {
+    const m = w / 2, k = w * 0.235, nut = hh * 0.93
+    c.beginPath(); c.moveTo(m - k * 0.78, hh + 4); c.lineTo(m - k * 0.8, nut - hh * 0.05); c.quadraticCurveTo(m - k * 1.06, hh * 0.84, m - k * 1.04, hh * 0.76); c.lineTo(m - k * 1.18, hh * 0.1); c.quadraticCurveTo(m - k * 0.6, hh * 0.015, m, hh * 0.05); c.quadraticCurveTo(m + k * 0.6, hh * 0.015, m + k * 1.18, hh * 0.1); c.lineTo(m + k * 1.04, hh * 0.76); c.quadraticCurveTo(m + k * 1.06, hh * 0.84, m + k * 0.8, nut - hh * 0.05); c.lineTo(m + k * 0.78, hh + 4); c.closePath()
+    c.fillStyle = grad(c, 0, 0, w, hh, '#9A6240', '#6C3F2A'); c.fill(); c.strokeStyle = '#4A2C22'; c.lineWidth = w * 0.012; c.stroke()
+    box(c, m - k * 0.86, nut - hh * 0.018, k * 1.72, hh * 0.036, 3, INK.bone)
+    for (let s = 1; s <= 6; s++) {
+      const [px, py] = pegAt(s, w, hh), side = Math.sign(px - m), on = s === t.string, done = good.has(s), flip = store.lefty ? -1 : 1, post = [m + side * k * 0.62, py], from = [m + flip * (3.5 - s) * k * 0.27, nut], r = Math.min(hh * 0.088, w * 0.118) * (on ? 1.14 : 1)
+      line(c, [post, [px, py]], '#8D8A83', hh * 0.026); line(c, [[from[0], hh + 4], from, post], on ? INK.sun : s >= 4 ? '#D3A767' : '#E9E6DE', (on ? 1.5 : 1) * THICK[s] * w * 0.0052 + 0.6)
+      oval(c, post[0] - r * 0.42, py - r * 0.42, r * 0.84, r * 0.84, '#D8D3C8'); oval(c, post[0] - r * 0.18, py - r * 0.18, r * 0.36, r * 0.36, '#7D7A74')
+      if (on && !done && !calm()) { const q = now / 1.2 % 1, R = r * (1.1 + 0.7 * q); oval(c, px - R, py - R, 2 * R, 2 * R, alpha(INK.sun, 0.45 * (1 - q))) }
+      oval(c, px - r, py - r + r * 0.12, 2 * r, 2 * r, 'rgba(0,0,0,.2)'); oval(c, px - r, py - r, 2 * r, 2 * r, done ? INK.leaf : on ? INK.sun : '#F1EEE6'); c.beginPath(); c.arc(px, py, r, 0, 7); c.strokeStyle = on ? INK.coral : '#fff'; c.lineWidth = r * 0.16; c.stroke()
+      if (done) line(c, [[px - r * 0.4, py + r * 0.04], [px - r * 0.08, py + r * 0.36], [px + r * 0.44, py - r * 0.32]], '#fff', r * 0.24); else write(c, letterOf(OPEN[s]), px, py, r * 1.1, INK.text)
+    }
+  }, { moving: true, fps: 30 })
+  pegs.onpointerdown = e => { const w = pegs.clientWidth, hh = pegs.clientHeight, far = s => { const [x, y] = pegAt(s, w, hh); return Math.hypot(x - e.offsetX, y - e.offsetY) }, s = [1, 2, 3, 4, 5, 6].reduce((a, b) => far(b) < far(a) ? b : a); if (far(s) < hh * 0.16) choose(s) }
   const finish = button('', done, { ic: 'next', size: 16 })
   finish.append(h('span')); finish.words = finish.lastChild; finish.append(keySign(1))
   function advice() {
     if (hub.mic !== 'granted') return tr('需要打开麦克风才能调音', 'The microphone is needed for tuning')
     const n = t.string, tighter = t.shown < 0
+    if (live() && astray()) return tighter ? tr('反了！往回拧，慢慢拧紧', 'Other way! Turn back and tighten slowly') : tr('反了！往回拧，慢慢放松', 'Other way! Turn back and loosen slowly')
     switch (t.state(secs())) {
       case 'good': return tr('准了！', 'In tune!')
       case 'pluck': return tr(`拨响第 ${n} 弦`, `Pluck string ${n}`)
@@ -213,7 +261,7 @@ export function tuner(guided, done, back = null) {
       case 'other': return tr(`听起来像第 ${t.other} 弦。如果就是第 ${n} 弦，慢慢${tighter ? '拧紧' : '放松'}`, `Sounds like string ${t.other}. If this is string ${n}, ${tighter ? 'tighten' : 'loosen'} slowly`)
     }
   }
-  const choose = s => { t.choose(s); hub.tune(OPEN[s], heard); look() }
+  function choose(s) { t.choose(s); drawn = way.sign = way.worse = 0; hub.tune(OPEN[s], heard); look() }
   function look() {
     row.replaceChildren(...[6, 5, 4, 3, 2, 1].map(s => h('button' + (s === t.string ? '.now' : '') + (good.has(s) ? '.good' : ''), { onclick: () => choose(s), label: tr(`第 ${s} 弦`, `String ${s}`) + (good.has(s) ? tr('，已调准', ', in tune') : '') },
       h('i', good.has(s) ? icon('check') : letterOf(OPEN[s]), s === t.string ? stars : null), h('span', tr(`${s} 弦`, `string ${s}`)), h('u', { style: { height: px(THICK[s]), background: s >= 4 ? '#B98A52' : '#9B98A8' } }))))
@@ -231,7 +279,9 @@ export function tuner(guided, done, back = null) {
     { text: tr('先这样', 'Good for now'), ic: 'next', color: INK.bone, ink: INK.text, pluck: 3, act: done }, back && { text: tr('回上一步', 'Go back'), ic: 'back', color: INK.bone, ink: INK.text, pluck: 6, act: back }]) })
   function follow() {
     clock.after(0.045, follow)
-    const line = advice(); if (text.textContent !== line) text.textContent = line
+    watchWay()
+    const words = advice(); if (text.textContent !== words) text.textContent = words
+    dial.classList.toggle('right', /good|here/.test(t.state(secs())) && !!(live() || good.has(t.string)))
     friend.mood = live() && Math.abs(t.shown) < CLOSE || t.state(secs()) === 'good' ? 'happy' : 'listening'
   }
   function heard(reading, loud) {
@@ -240,13 +290,14 @@ export function tuner(guided, done, back = null) {
     const news = t.hear(reading, now, voice.speaking, loud)
     if (news) look()
     if (news !== 'good') return
-    stars.fire()
+    stars.fire(); shine.fire()
     const s = t.string, on = () => { if (t.string !== s || !good.has(s) || !t.next) return; if (secs() < t.resting) return clock.after(0.1, on); choose(t.next) }
     clock.after(0.95, on)
   }
+  const dial = h('div.card.dial', pegs, h('div.what', text, h('div.who', gauge, shine)), h('div.side', friend, listening(() => hub.mic === 'granted' && hub.hears && hub.running)))
   look()
   return {
-    el: h('div.tuner', h('div.card.dial', friend, h('div.what', text, gauge), listening(() => hub.mic === 'granted' && hub.hears && hub.running)), h('div.card', row),
+    el: h('div.tuner', dial, h('div.card.six', row),
       h('div.row', button(tr('听准的音', 'Hear the note'), pitch, { ic: 'speaker', color: INK.sky, size: 16 }), call, h('div.gap'), ask, finish)),
     start() { hub.listen(id, true, () => {}); if (AUTO) return void clock.after(0.4, done); if (guided) voice.say(TUNING); hub.tune(OPEN[t.string], heard); follow() },
     stop() { shut?.(); clock.clear(); voice.stop(); hub.tune(null, null); hub.leave(id) },

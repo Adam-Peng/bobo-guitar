@@ -15,6 +15,9 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 | 听音 | `js/ear.js`（单音和 `GuitarEar.swift` 同一套；和弦、`follow` 跟拍是网页版独有的听法） |
 | 弹奏规则 | `js/session.js` |
 | 画面 | `js/neck.js` 指板，`js/stage.js` 弹奏，`js/home.js` 地图，`js/art.js` 图画，`style.css` 样式 |
+| 拨拨的装扮 | `js/hats.js`（要几颗星、怎么画），衣橱页在 `js/wardrobe.js` |
+| 弹完以后 | `js/lesson.js` 的 `results`：最该做的那件事是红色大按钮，弹 1 弦就是它；「难的那段」来自 `session.hardest` |
+| 曲库的先后 | `js/songs-page.js`；`js/known.js` 算出孩子学过哪些音 |
 
 ## 更新怎样到达装好的 app
 
@@ -36,11 +39,12 @@ App 的 1:1 网页版：不用安装，刷新页面就是最新内容。普通 J
 - `test/tuner.sh`：机器人照着调音器的提示拧弦，三种吉他、七种环境、1512 根弦，约一分钟。它只照屏幕上的话做，判准以后也一样。
 - `test/rooms.sh`：采样吉他弹完所有歌，放在十种环境里听（噪声、嗡嗡声、回声、说话、离得远……），最重要的是「弹对却判错」要接近 0。可以只跑几种：`rooms.sh quiet talking`。
 - `test/speech.js`：只有人说话时，不能当成在弹琴。
-- 真页面里调音：在浏览器控制台运行 `(await import('/test/pegs.js')).start([-180, 90, -60, 140, -25, 40])`，约 50 秒后看 `window.pegs`：`over` 要是 true，`cents` 是每根弦真正还差多少，六个都该在 5 以内。离线测试漏掉过的毛病是在这里发现的。
+- 真页面里调音：在浏览器控制台运行 `(await import('/test/pegs.js')).start([-180, 90, -60, 140, -25, 40])`，约 50 秒后看 `window.pegs`：`over` 要是 true，`cents` 是每根弦真正还差多少，六个都该在 5 以内。离线测试漏掉过的毛病是在这里发现的。第三个数是「先故意拧反几次」，例如 `start([...], .004, 4)`：要说 Other way，转对以后就不能再说。
 - 麦克风出各种问题时页面怎么说、怎么恢复：先点一下页面，再在控制台运行 `await (await import('/test/microphone.js')).microphone()`，约 13 秒。
 - iPad 的 Safari：在模拟器里打开 `/test/ipad.html?do=ways,play,pegs`，点一下按钮，结果写在页面下方。改过 `js/audio.js` 就要跑：Safari 有自己的规矩（例如开麦克风之前必须先声明 `play-and-record`，否则报 InvalidStateError），Chrome 里测不出来。模拟器里没有真的麦克风声音，`/test/bare.html` 可以对照。
 - `test/course.sh`：机器人在虚拟时钟上弹完全部课程和歌曲，约半分钟。
 - 用吉他翻页（`js/signals.js` 听，`js/remote.js` 找按钮）：`SONGS=<声音文件夹> ./test/signals.sh`，约一分半：空弦、敲两下要听得出来，弹歌、说话、拨拨自己的录音不能翻页。`VOICE=1` 只测「拨拨说话时弹弦」。
-- 浏览器打开 `/test/hands.html`，点一下 Start：八个孩子只用吉他走完课程、歌曲、游戏、调音，约 80 秒，看 `window.report`，`bad` 要是空的。iPad 的 Safari 用 `/test/ipad.html?do=hands`。
+- 浏览器打开 `/test/hands.html`，点一下 Start：十个孩子只用吉他走完课程、歌曲、难的那段、衣橱、游戏、调音，约 80 秒，看 `window.report`，`bad` 要是空的。iPad 的 Safari 用 `/test/ipad.html?do=hands`。
 - 浏览器打开 `/test/robots.html`：八个页面同时把课程真的走一遍，约三分钟。`?only=cake&do=tempo` 只跑一首。
+- 浏览器打开 `/test/fits.html`：六种屏幕、中英文、每一页，按钮有没有跑出屏幕或叠在一起，约四十秒；加了页面或按钮就要跑。
 - 网址参数：`?robot` 自己弹，`?auto` 不等人，`?open=lesson:buns` 或 `?open=song:star:0.75` 直接打开，`?set=lefty,!voiceOn` 改设置，`?as=2` 不碰真正的进度，`?nosw` 不用离线缓存。

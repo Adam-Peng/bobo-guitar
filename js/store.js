@@ -5,8 +5,8 @@ import { LESSONS } from './course.js'
 
 const KEY = 'bobo' + (/[?&]as=(\w+)/.exec(globalThis.location?.search)?.[1] ?? '')       // ?as=2 keeps a test apart from the real progress
 const fresh = () => ({
-  name: '', language: null, welcomed: false, lefty: false, thinOnTop: false, usesPick: true, voiceOn: true, unlockAll: false, skin: 1, headphones: false, remote: true, knowsKeys: false,
-  lessonStars: {}, songStars: {}, notes: {}, seconds: {}, best: {}, delay: null, place: null, cleared: 0,
+  name: '', language: null, welcomed: false, lefty: false, thinOnTop: false, usesPick: true, voiceOn: true, unlockAll: false, skin: 1, headphones: false, remote: true, knowsKeys: false, hat: '', hatsSeen: 0,
+  lessonStars: {}, songStars: {}, songBeat: {}, notes: {}, seconds: {}, best: {}, delay: null, place: null, cleared: 0,
 })
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -30,7 +30,7 @@ class Store {
     this.ready = globalThis.indexedDB ? second.read().then(x => { if (x) { this.merge(x); this.empty = false } }) : Promise.resolve()
     // Another open tab has saved something.
     globalThis.addEventListener?.('storage', e => { if (e.key === KEY && e.newValue) try { this.merge(JSON.parse(e.newValue), true, false) } catch { /* not ours */ } })
-    for (const k of ['place', 'name', 'welcomed', 'lefty', 'thinOnTop', 'usesPick', 'voiceOn', 'unlockAll', 'skin', 'headphones', 'remote', 'knowsKeys', 'delay'])
+    for (const k of ['place', 'name', 'welcomed', 'lefty', 'thinOnTop', 'usesPick', 'voiceOn', 'unlockAll', 'skin', 'headphones', 'remote', 'knowsKeys', 'hat', 'hatsSeen', 'delay'])
       Object.defineProperty(this, k, { get: () => this.saved[k], set: v => this.change(s => { s[k] = v }) })
   }
   /** Playing by touching the screen counts only until the page is opened again: with a guitar at hand Bobo has to listen. */
@@ -52,9 +52,10 @@ class Store {
   merge(other, settings = !this.saved.welcomed, keep = true) {
     if (!other || typeof other !== 'object' || (other.cleared || 0) < this.saved.cleared) return
     if ((other.cleared || 0) > this.saved.cleared) this.saved = Object.assign(fresh(), other)          // it was erased on purpose since
-    const s = this.saved
+    const s = this.saved, hats = Math.max(s.hatsSeen || 0, other.hatsSeen || 0)
     if (settings) for (const [k, v] of Object.entries(other)) if (k in s && v !== null && typeof v !== 'object') s[k] = v
-    for (const k of ['lessonStars', 'songStars', 'seconds', 'best']) for (const [id, v] of Object.entries(other[k] || {})) if (Number.isFinite(v)) s[k][id] = Math.max(s[k][id] || 0, v)
+    s.hatsSeen = hats
+    for (const k of ['lessonStars', 'songStars', 'songBeat', 'seconds', 'best']) for (const [id, v] of Object.entries(other[k] || {})) if (Number.isFinite(v)) s[k][id] = Math.max(s[k][id] || 0, v)
     for (const [m, r] of Object.entries(other.notes || {})) if (r?.asked > (s.notes[m]?.asked || 0)) s.notes[m] = { asked: r.asked, first: r.first }
     s.place ??= other.place ?? null
     // Two open tabs must not keep answering each other: what came from the other tab is saved with the next change here.
@@ -71,6 +72,10 @@ class Store {
   get totalStars() { return [...Object.values(this.saved.lessonStars), ...Object.values(this.saved.songStars)].reduce((a, b) => a + b, 0) }
   finishLesson(id, stars) { this.change(s => { s.lessonStars[id] = Math.max(s.lessonStars[id] || 0, stars) }) }
   finishSong(id, stars) { this.change(s => { s.songStars[id] = Math.max(s.songStars[id] || 0, stars) }) }
+
+  /** The fastest tempo, in percent, at which a song has gone well together with the beat */
+  songBeat(id) { return this.saved.songBeat[id] || 0 }
+  keptBeat(id, tempo) { this.change(s => { s.songBeat[id] = Math.max(s.songBeat[id] || 0, Math.round(tempo * 100)) }) }
 
   /** The first lesson that is not finished yet. */
   get current() { return LESSONS.find(l => !this.stars(l.id)) || LESSONS[LESSONS.length - 1] }

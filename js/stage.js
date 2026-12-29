@@ -1,7 +1,7 @@
 // The practice screen: a road of notes above, the guitar below, one clear instruction in between. Port of Views/PlayStage.swift.
 import { PlaySession } from './session.js'
 import { letterOf, solfegeOf } from './music.js'
-import { INK, FINGER, mix, alpha, canvas, h, view, button, badge, icon, timers, animate } from './ui.js'
+import { INK, FINGER, mix, alpha, canvas, h, view, button, badge, icon, timers, animate, calm } from './ui.js'
 import { oval, box, rr, line, write, drawBobo, drawSparkle } from './art.js'
 import { Neck, THICK } from './neck.js'
 import { store, tr } from './store.js'
@@ -36,7 +36,7 @@ export class PlayStage {
     this.leave = opts.back
     this.bar = h('div.bar', this.said, this.skip, this.hear, s.waiting ? helper(() => this.callBobo()) : null, ear(() => hearing() && s.running && !s.listening && !s.demoing))
     this.el = h('div.stage', this.road, this.bar, this.neck.el)
-    this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0
+    this.bobo = { y: null }; this.cheers = 0; this.cheeredAt = -9; this.last = 0; this.combo = null; this.onProgress = opts.onProgress; this.keep = opts.keep ?? true
     s.onChange = () => this.update()
     s.onFinish = () => { if (AUTO) window.bobo.log.push({ notes: s.beats.length, first: s.firstTry, stars: s.stars, odd: s.beats.filter(b => !['first', 'hit'].includes(s.marks.get(b.id))).map(b => `${b.start}:${b.cue.spots.map(q => q.midi)}=${s.marks.get(b.id)}`) }); done(s) }
     this.update()
@@ -56,9 +56,13 @@ export class PlayStage {
   }
 
   update() {
-    if (this.s.waiting && this.s.index !== this.kept) { this.kept = this.s.index; store.keepNotes([...this.s.marks.values()]) }
+    if (this.keep && this.s.waiting && this.s.index !== this.kept) { this.kept = this.s.index; store.keepNotes([...this.s.marks.values()]) }
     const s = this.s, cue = s.finished ? null : s.current?.cue ?? null
-    if (s.cheers !== this.cheers) { this.cheers = s.cheers; this.cheeredAt = performance.now() / 1000 }
+    if (s.cheers !== this.cheers) {
+      this.cheers = s.cheers; this.cheeredAt = performance.now() / 1000; this.neck.cheer(s.lastSpots)
+      if (s.streak && s.streak % 5 === 0) this.combo = { n: s.streak, at: this.cheeredAt }          // five right in a row
+    }
+    this.onProgress?.(s.progress)
     this.neck.set({ target: cue, heard: s.hint?.spot ?? null, sounding: s.lastSpots, plucked: s.plucked })
     const key = s.hint ? s.hint.text : cue
     if (key !== this.key) {
@@ -122,10 +126,19 @@ export class PlayStage {
     drawBobo(c, nowX - Math.min(hh * 0.4, 58 * u), B.y, Math.min(hh * 0.44, 62 * u), s.hint ? 'thinking' : s.streak >= 4 || s.finished ? 'happy' : 'idle', now)
     const hit = s.lastSpots[0]
     drawSparkle(c, nowX, hit ? Y(hit.string) : hh / 2, hh * 0.8, now - this.cheeredAt)
+    if (this.combo && now - this.combo.at < 1.5) this.drawCombo(c, nowX, hh, now - this.combo.at)
     if (s.countIn && s.countIn <= 12) {
       c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.lineWidth = hh * 0.09
       const n = String(s.countIn); write(c, n, w / 2, hh / 2, hh * 0.55, INK.coral); c.strokeText(n, w / 2, hh / 2 + hh * 0.022); write(c, n, w / 2, hh / 2, hh * 0.55, INK.coral)
     }
+  }
+  /** Five, ten, fifteen right in a row: a star with the number jumps up beside Bobo. */
+  drawCombo(c, x, hh, t) {
+    const grow = calm() ? 1 : t < 0.18 ? t / 0.18 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (t - 0.18) / 0.15), r = hh * 0.27 * grow
+    c.save(); c.globalAlpha = Math.min(1, (1.5 - t) / 0.35); c.translate(x + hh * 0.62, hh * 0.36 - (calm() ? 0 : t * hh * 0.05)); c.rotate(calm() ? 0 : Math.sin(t * 9) * 0.07)
+    const star = q => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? q * 0.62 : q; c.lineTo(Math.cos(a) * k, Math.sin(a) * k) } c.closePath() }
+    c.lineJoin = 'round'; star(r); c.strokeStyle = '#fff'; c.lineWidth = r * 0.42; c.stroke(); c.strokeStyle = INK.sun; c.lineWidth = r * 0.2; c.stroke(); c.fillStyle = INK.sun; c.fill()
+    write(c, String(this.combo.n), 0, r * 0.05, r * 0.72, INK.text); c.restore()
   }
   gem(c, x, y, r, s, done) {
     const col = FINGER[s.finger], ink = s.finger === 0 || s.finger === 2 ? INK.text : '#fff'

@@ -275,6 +275,19 @@ export class PlaySession {
     return this.waiting ? (share >= 0.88 ? 3 : share >= 0.65 ? 2 : 1) : share >= 0.82 ? 3 : share >= 0.55 ? 2 : 1
   }
   get trickiest() { return [...this.tricky.values()].filter(t => t.n >= 2).sort((a, b) => b.n - a.n)[0]?.spot ?? null }
+  /** The two bars where most went wrong: {from, to} in beats, or null when nothing stands out or the piece is that short anyway. */
+  get hardest() {
+    const { meter, pickup } = this, first = pickup % meter, bars = [], end = this.chart.length
+    if (end < meter * 3.5) return null
+    for (const b of this.beats) if (['retry', 'skipped', 'missed'].includes(this.marks.get(b.id))) { const i = b.start < first ? 0 : Math.floor((b.start - first) / meter + 0.001); bars[i] = (bars[i] || 0) + 1 }
+    let best = 0, at = 0
+    for (let i = 0; i < Math.ceil((end - first) / meter); i++) { const n = (bars[i] || 0) + (bars[i + 1] || 0); if (n > best) { best = n; at = i } }
+    // A bar at the very end is practised together with the one before it.
+    while (at > 0 && first + (at + 2) * meter > end + 0.01) at--
+    return best >= 2 ? { from: first + at * meter, to: Math.min(end, first + (at + 2) * meter), slips: best } : null
+  }
+  /** How far the piece has come, 0...1 */
+  get progress() { return this.finished ? 1 : this.beats.length ? this.index / this.beats.length : 0 }
   get outOfTune() { return this.tuning.length >= 4 && Math.abs(this.tuning.reduce((a, b) => a + b, 0) / this.tuning.length) > 28 }
 
   // Robot
