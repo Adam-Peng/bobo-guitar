@@ -2,7 +2,7 @@
 import { measure, view, h, button, round, INK, icon } from './ui.js'
 import { bobo, scenery } from './art.js'
 import { LESSONS } from './course.js'
-import { findSong } from './songs.js'
+import { songOf } from './levels.js'
 import { store, tr } from './store.js'
 import { hub, RobotGuitar } from './audio.js'
 import { voice } from './voice.js'
@@ -10,6 +10,7 @@ import { home, sheet } from './home.js'
 import { lesson } from './lesson.js'
 import { gamesMenu, arcade, tuner } from './games.js'
 import { songsPage, songPlay } from './songs-page.js'
+import { addSong } from './add-page.js'
 import { parents, install, canInstall, installed } from './parents.js'
 import { keepNew, waiting, restart } from './update.js'
 import { remote } from './remote.js'
@@ -25,11 +26,11 @@ for (const k of (query.get('set') || '').split(',').filter(Boolean)) store[k.rep
 if (query.has('lang')) store.language = query.get('lang')
 
 const PAGES = {
-  home: () => home(go), hats: () => wardrobe(go), lesson: (l, last) => lesson(l, go, last), songs: () => songsPage(go), song: (s, mode, last) => songPlay(s, mode, go, last), games: () => gamesMenu(go),
+  home: () => home(go), hats: () => wardrobe(go), lesson: (l, last) => lesson(l, go, last), songs: () => songsPage(go), add: () => addSong(go), song: (s, mode, last) => songPlay(s, mode, go, last), games: () => gamesMenu(go),
   balloons: () => arcade('balloons', go), echo: () => arcade('echo', go), parents: () => parents(go, () => show(place)), welcome, mic: micHelp, back, install: () => ({ el: sheet('', 'seaside', () => go('parents'), h('div.results', install(() => go('parents')))) }),
   tuner: () => { const t = tuner(false, () => go('home'), () => go('home')); const el = sheet(tr('调音', 'Tuner'), 'night', () => go('home'), t.el); delete el.querySelector('header .round').dataset.pluck; return { ...t, el } },
 }
-const KEPT = new Set(['home', 'hats', 'songs', 'games', 'balloons', 'echo', 'tuner', 'parents'])
+const KEPT = new Set(['home', 'hats', 'songs', 'add', 'games', 'balloons', 'echo', 'tuner', 'parents'])
 const LISTENS = new Set(['lesson', 'song', 'balloons', 'echo', 'tuner'])
 
 function show(where) {
@@ -57,7 +58,7 @@ async function go(name, ...rest) {
 function lastPlace() {
   const p = store.place
   if (p?.at === 'lesson') { const l = LESSONS.find(l => l.id === p.id); return l ? ['lesson', l, p] : null }
-  if (p?.at === 'song') { const s = findSong(p.id); return s && p.mode ? ['song', s, p.mode, p] : null }
+  if (p?.at === 'song') { const s = songOf(p.id); return s && p.mode ? ['song', s, p.mode, p] : null }
   return KEPT.has(p?.at) ? [p.at] : null
 }
 /** This very page again, with everything that has been played on it. */
@@ -186,7 +187,7 @@ hub.checkMic()
 window.bobo = { hub, store, go, remote, view, log: [], get page() { return place[0] }, get place() { return place } }
 const [first, id, how] = (query.get('open') || '').split(':')
 if (first) store.welcomed = true
-const target = first === 'lesson' ? ['lesson', LESSONS.find(l => l.id === id)] : first === 'song' ? ['song', findSong(id), how === 'wait' ? { wait: true } : how === 'listen' ? { listen: 1, band: true } : how?.startsWith('band') ? { tempo: Number(how.slice(4)) || 1, band: true } : { tempo: Number(how) || 1 }] : first ? [first] : null
+const target = first === 'lesson' ? ['lesson', LESSONS.find(l => l.id === id)] : first === 'song' ? ['song', songOf(id), how === 'wait' ? { wait: true } : how === 'listen' ? { listen: 1, band: true } : how?.startsWith('band') ? { tempo: Number(how.slice(4)) || 1, band: true } : { tempo: Number(how) || 1 }] : first ? [first] : null
 // The first copy of the data may have been lost; then wait for the second one.
 if (store.empty) await Promise.race([store.ready, new Promise(r => setTimeout(r, 1500))])
 if (target) go(...target)

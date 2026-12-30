@@ -30,16 +30,20 @@ export const CHORDS = Object.fromEntries([
   chord('miniC', 'C', [-1, -1, -1, 0, 1, 0], [0, 0, 0, 0, 1, 0]),
   chord('miniG7', 'G7', [-1, -1, -1, 0, 0, 1], [0, 0, 0, 0, 0, 1]),
   chord('miniG', 'G', [-1, -1, -1, 0, 0, 3], [0, 0, 0, 0, 0, 3]),
+  chord('miniD', 'D', [-1, -1, -1, 2, 3, 2], [0, 0, 0, 1, 3, 2]),
   chord('em', 'Em', [0, 2, 2, 0, 0, 0], [0, 2, 3, 0, 0, 0]),
   chord('am', 'Am', [-1, 0, 2, 2, 1, 0], [0, 0, 2, 3, 1, 0]),
   chord('c', 'C', [-1, 3, 2, 0, 1, 0], [0, 3, 2, 0, 1, 0]),
   chord('g', 'G', [3, 2, 0, 0, 0, 3], [2, 1, 0, 0, 0, 3]),
   chord('d', 'D', [-1, -1, 0, 2, 3, 2], [0, 0, 0, 1, 3, 2]),
+  chord('g7', 'G7', [3, 2, 0, 0, 0, 1], [3, 2, 0, 0, 0, 1]),
 ].map(c => [c.id, c]))
 
 /** What the player is asked to do at one moment: {spot} or {chord} or {} for a rest. */
 export const noteCue = s => ({ spot: s, spots: [s] })
 export const chordCue = c => ({ chord: c, spots: c.spots })
+/** Two strings plucked at once, the thicker one first. For the ear it is a small chord. */
+export const pairCue = (low, high) => { const spots = [low, high]; return { pair: true, spots, chord: { id: spots.map(s => s.midi).join('+'), label: '', pair: true, spots, fretted: spots.filter(s => s.fret > 0) } } }
 const REST = { spots: [] }
 
 export function midiOfName(s) {
@@ -64,6 +68,8 @@ export class Chart {
     this.length = t
     this.playable = this.beats.filter(b => b.cue.spots.length)
   }
+  /** Music that is already worked out, as [{start, length, cue}] */
+  static of(beats, length) { const c = Object.create(Chart.prototype); c.beats = c.playable = beats.map((b, id) => ({ ...b, id })); c.length = length; return c }
   /** The bars from beat `from` up to beat `to`, `times` over: for practising just the hard bit. */
   part(from, to, times = 1) {
     const some = this.beats.filter(b => b.start >= from - 0.01 && b.start < to - 0.01), c = Object.create(Chart.prototype)

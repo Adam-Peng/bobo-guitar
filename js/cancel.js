@@ -7,6 +7,7 @@
 
 export const BLOCK = 256
 const N = 2 * BLOCK, HALF = BLOCK + 1
+const REHEARSE = 9, TOP = 1
 
 const COS = Float64Array.from({ length: N / 2 }, (_, i) => Math.cos(2 * Math.PI * i / N)), SIN = Float64Array.from({ length: N / 2 }, (_, i) => Math.sin(2 * Math.PI * i / N))
 const REV = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 1, k = N >> 1; b < N; b <<= 1, k >>= 1) if (i & b) r |= k; return r })
@@ -27,6 +28,7 @@ export class Canceller {
   constructor(rate, reach = 0.36) {
     this.rate = rate; this.P = Math.ceil(reach * rate / BLOCK / 2) * 2
     const make = () => Array.from({ length: this.P }, () => new Float64Array(HALF))
+    this.bad = 0; this.restarts = 0; this.age = 0
     this.S = Math.max(4 * this.P, Math.ceil(6 * rate / BLOCK)); this.count = 0; this.seed = 7; this.b2 = new Float64Array(BLOCK); this.er = new Float64Array(HALF); this.ei = new Float64Array(HALF); this.yr = new Float64Array(HALF); this.yi = new Float64Array(HALF); this.seen = new Float64Array(HALF)
     this.past = Array.from({ length: this.S }, () => ({ mic: new Float32Array(BLOCK), noise: new Float64Array(HALF) }))
     this.xr = Array.from({ length: this.S }, () => new Float64Array(HALF)); this.xi = Array.from({ length: this.S }, () => new Float64Array(HALF)); this.hr = make(); this.hi = make(); this.v = make()          // what was played, the way it takes, how unsure that is
@@ -35,6 +37,12 @@ export class Canceller {
     this.a = new Float64Array(N); this.b = new Float64Array(N); this.quiet = 1e9
     this.echo = new Float64Array(HALF); this.left = 0.3; this.rest = 0          // how much of the echo is not understood, and what that is worth now
     this.power = 0
+  }
+  /** Everything learned about the room is forgotten. What was heard and played is kept, so it soon knows it again. */
+  forget() {
+    for (const h of [...this.hr, ...this.hi]) h.fill(0)
+    for (const v of this.v) v.fill(1)
+    this.noise.fill(0); this.left = 0.3; this.power = 0; this.rest = 0; this.bad = 0; this.age = 0; this.restarts++
   }
   /** Has anything been played that may still be in the room? */
   get idle() { return this.quiet > this.P + 4 }
@@ -61,16 +69,19 @@ export class Canceller {
     const out = new Float32Array(BLOCK)
     for (let i = 0; i < BLOCK; i++) { const y = a[i + BLOCK]; out[i] = mic[i] - y; was += y * y; is += out[i] * out[i]; heard += mic[i] * mic[i] }
     // Never make it louder than it was: right at the start, or when something has moved, it may guess badly.
-    this.lost = is > heard * 1.05
+    this.lost = !(is <= heard * 1.05)
+    // Far worse than nothing, and not just for a moment: it has gone astray, and would not find back by itself.
+    this.loudest = Math.max(heard, (this.loudest ?? 0) * 0.99); this.bad = is > this.loudest * 2 && is > 1e-4 * BLOCK ? this.bad + 1 : 0
+    if (!Number.isFinite(is) || this.bad > 6 && this.age * BLOCK > this.rate) { this.forget(); return mic }
 
     // Learn from what is left, and then again from some of what was heard before: nothing teaches better than a second look.
     const noise = this.noise
     this.spectrum(out)
     for (let k = 0; k < HALF; k++) { const e = this.er[k] ** 2 + this.ei[k] ** 2; noise[k] = e > noise[k] ? 0.5 * noise[k] + 0.5 * e : 0.86 * noise[k] + 0.14 * e }
     this.learn(this.at, noise, true)
-    const S = this.S, now = this.count % S, m = this.past[now]; m.mic.set(mic); m.noise.set(noise); this.count++
+    const S = this.S, now = this.count % S, m = this.past[now]; m.mic.set(mic); m.noise.set(noise); this.count++; this.age++
     const have = Math.min(this.count, S - P - 1)
-    for (let r = 0; r < 2 && have > 8; r++) {
+    for (let r = 0; r < 2 && have > 8 && this.age * BLOCK < REHEARSE * this.rate; r++) {
       this.seed = (this.seed * 1103515245 + 12345) & 0x7fffffff
       const back = 1 + Math.floor(this.seed / 0x7fffffff * (have - 1)), j = (now - back + S) % S, old = this.past[j]
       this.guess(j); const y = this.b2
@@ -103,7 +114,7 @@ export class Canceller {
         const q = (at - p - s + S) % S, xr = this.xr[q], xi = this.xi[q], v = this.v[p + s], hr = this.hr[p + s], hi = this.hi[p + s]
         for (let k = 0; k < HALF; k++) {
           const g = v[k] / (U * seen[k] + noise[k] + 1e-9), gr = g * (xr[k] * er[k] + xi[k] * ei[k]), gi = g * (xr[k] * ei[k] - xi[k] * er[k])
-          if (fresh) v[k] = A * (1 - U * g * (xr[k] * xr[k] + xi[k] * xi[k])) * v[k] + (1 - A) * (hr[k] * hr[k] + hi[k] * hi[k])
+          if (fresh) v[k] = A * (1 - U * g * (xr[k] * xr[k] + xi[k] * xi[k])) * v[k] + (1 - A) * Math.min(TOP, hr[k] * hr[k] + hi[k] * hi[k])
           if (s) { a[k] -= gi; b[k] += gr; if (k && k < BLOCK) { a[N - k] += gi; b[N - k] += gr } } else { a[k] += gr; b[k] += gi; if (k && k < BLOCK) { a[N - k] += gr; b[N - k] -= gi } }
         }
       }

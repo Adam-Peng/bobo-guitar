@@ -6,7 +6,7 @@ import { LESSONS } from './course.js'
 const KEY = 'bobo' + (/[?&]as=(\w+)/.exec(globalThis.location?.search)?.[1] ?? '')       // ?as=2 keeps a test apart from the real progress
 const fresh = () => ({
   name: '', language: null, welcomed: false, lefty: false, thinOnTop: false, usesPick: true, voiceOn: true, unlockAll: false, skin: 1, headphones: false, remote: true, halts: true, knowsKeys: false, hat: '', hatsSeen: 0,
-  lessonStars: {}, songStars: {}, songBeat: {}, notes: {}, seconds: {}, best: {}, delay: null, place: null, cleared: 0,
+  lessonStars: {}, songStars: {}, songBeat: {}, notes: {}, seconds: {}, best: {}, songs: {}, delay: null, place: null, cleared: 0,
 })
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -57,6 +57,7 @@ class Store {
     s.hatsSeen = hats
     for (const k of ['lessonStars', 'songStars', 'songBeat', 'seconds', 'best']) for (const [id, v] of Object.entries(other[k] || {})) if (Number.isFinite(v)) s[k][id] = Math.max(s[k][id] || 0, v)
     for (const [m, r] of Object.entries(other.notes || {})) if (r?.asked > (s.notes[m]?.asked || 0)) s.notes[m] = { asked: r.asked, first: r.first }
+    for (const [id, song] of Object.entries(other.songs || {})) if (!(id in s.songs) || !song) s.songs[id] = song          // one that was taken out (0) stays out
     s.place ??= other.place ?? null
     // Two open tabs must not keep answering each other: what came from the other tab is saved with the next change here.
     if (keep) this.change(() => {}); else for (const w of this.watchers) w()
@@ -72,6 +73,10 @@ class Store {
   get totalStars() { return [...Object.values(this.saved.lessonStars), ...Object.values(this.saved.songStars)].reduce((a, b) => a + b, 0) }
   finishLesson(id, stars) { this.change(s => { s.lessonStars[id] = Math.max(s.lessonStars[id] || 0, stars) }) }
   finishSong(id, stars) { this.change(s => { s.songStars[id] = Math.max(s.songStars[id] || 0, stars) }) }
+
+  /** Songs the family has added, see import.js */
+  addSongs(list) { const at = Date.now().toString(36), ids = list.map((_, i) => `mine-${at}${i || ''}`); this.change(s => { list.forEach((x, i) => { s.songs[ids[i]] = { ...x, added: Date.now() + i } }) }); return ids }
+  dropSong(id) { this.change(s => { s.songs[id] = 0; if (s.place?.id?.startsWith(id)) s.place = null }) }
 
   /** The fastest tempo, in percent, at which a song has gone well together with the beat */
   songBeat(id) { return this.saved.songBeat[id] || 0 }
@@ -109,8 +114,8 @@ class Store {
   get streak() { let n = this.minutes(0) >= 1 ? 1 : 0; for (let day = 1; this.minutes(day) >= 1; day++) n++; return n }
 
   reset() {
-    const { language, name, lefty, usesPick, skin, thinOnTop, voiceOn, headphones, remote, halts, delay } = this.saved
-    this.saved = Object.assign(fresh(), { language, name, lefty, usesPick, skin, thinOnTop, voiceOn, headphones, remote, halts, delay, welcomed: true, cleared: Date.now() })
+    const { language, name, lefty, usesPick, skin, thinOnTop, voiceOn, headphones, remote, halts, delay, songs } = this.saved
+    this.saved = Object.assign(fresh(), { language, name, lefty, usesPick, skin, thinOnTop, voiceOn, headphones, remote, halts, delay, songs, welcomed: true, cleared: Date.now() })
     this.change(() => {})
   }
 }

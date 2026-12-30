@@ -219,6 +219,7 @@ export class GuitarEar {
       if (this.onset !== null && at - this.onset < 0.2 * this.sampleRate) return
       if (this.target && this.base + at / this.sampleRate < this.target.at - this.target.tol) return
     }
+    this.hurry(at)
     this.lastOnset = this.attack = at; this.guess = 0
     this.goesOn = this.onset !== null                       // more strings of a strum that is still being judged
 
@@ -278,7 +279,7 @@ export class GuitarEar {
     }
     if (heard.kind === 'right' && this.expect && 'note' in this.expect) this.ringing.set(this.expect.note, o)
     if (heard.kind === 'wrong') this.ringing.set(heard.midi, o)
-    if (heard.kind === 'right' && this.expect?.chord) this.strummed = o
+    if (heard.kind === 'right' && this.expect?.chord) { this.strummed = o; this.strummedAs = this.expect.chord.id }
     this.drop()
     if (this.plan && this.target && heard.kind === 'right') {
       this.target.heard = true
@@ -302,6 +303,7 @@ export class GuitarEar {
     const m = this.agreed(strict ? 3 : 2, strict ? 0.2 : 0.5)
     if (m !== null && Math.abs(m - target) < 0.52 && stringLike) return this.finish({ kind: 'right', cents: (m - target) * 100 })
     if (elapsed < 0.125) return
+    if (this.expect.many && elapsed > 0.15 && this.look([{ midi: target }])?.both) return this.finish({ kind: 'right', cents: 0 })
 
     // A string holds its pitch, or is too mixed with others to give one at all. A voice glides.
     const holds = shape.spread < 0.2 || shape.spread === 9
@@ -354,6 +356,7 @@ export class GuitarEar {
   /** The strings of a chord beat against each other, which looks like another strum. A real one makes the chord louder than it still rang. */
   isEcho(chord) {
     const since = (this.onset - this.strummed) / this.sampleRate
+    if (chord.pair && this.strummedAs !== chord.id) return since < 0.12          // two other strings than before: no echo can sound like them
     if (since < 0.35) return true                                       // the last strings of a slow strum
     if (this.goesOn || since > 4) return false
     const loud = end => this.decomposer.loudness(chord, this.recent(SHORT, end))
@@ -363,6 +366,7 @@ export class GuitarEar {
   judgeChord(chord, elapsed) {
     if (elapsed < 0.16) return
     if ((!this.plan || this.roll) && this.isEcho(chord)) return this.drop()
+    if (chord.pair) return this.judgePair(chord, elapsed)
     if (elapsed > 0.28 && this.ticks++ % 2) return
     const v = this.decomposer.check(chord, this.recent(Math.min(LONG, this.total - this.onset - 64), this.total))
     if (v.slipped?.string !== this.lack) { this.lack = v.slipped?.string; this.lacks = 0 }
@@ -378,6 +382,35 @@ export class GuitarEar {
     const talk = this.strict && (this.shape.stir > 0.055 || this.shape.swell > 1.4)
     if (!talk && v.score > 0.45 && v.doubt > 0.03 && v.slipped && this.lacks >= 6) return this.finish({ kind: 'missing', spot: v.slipped })
     if (elapsed < 0.42) return                                          // noise comes and goes, the strings stay
+    if (talk) this.drop(); else this.finish({ kind: 'unclear' })
+  }
+
+  /** Is what was asked for in the sound? Asked every fourth step; in between there is no answer. */
+  look(spots, end = this.total) {
+    if (this.looks?.on !== this.onset) this.looks = { on: this.onset, n: 0, yes: 0, open: 0, before: this.decomposer.explain(this.recent(SHORT, this.onset), true).notes }
+    if (end === this.total && this.looks.n++ % 4) return null
+    return this.decomposer.present(spots, this.recent(Math.min(LONG, end - this.onset - 64), end), this.looks.before)
+  }
+  /** Tune, bass and broken chords on one guitar: many strings ring at once, and the next one is plucked before the last is judged.
+   *  Then what was asked for has to be decided at once, and it is right if it is there. */
+  hurry(at) {
+    if (!this.expect?.many || this.onset === null || at - this.onset < 0.1 * this.sampleRate) return
+    if (this.look(this.expect.chord?.spots ?? [{ midi: this.expect.note }], at).both) this.finish({ kind: 'right', cents: 0 })
+  }
+  /**
+   * Two strings plucked at once, while others may still be ringing. Both are there when the sound cannot be explained without
+   * either of them, nor with one of them at another fret. Limits measured on three guitars in five surroundings (test/pairs.sh).
+   */
+  judgePair(pair, elapsed) {
+    const v = this.look(pair.spots)
+    if (!v) return
+    const L = this.looks
+    L.yes = v.both ? L.yes + 1 : 0; L.open = v.slipped ? L.open + 1 : 0
+    if (L.yes >= 2 || v.both && (v.plain || elapsed > 0.42 || this.roll)) return this.finish({ kind: 'right', cents: 0 })
+    if (elapsed < 0.3) return
+    const talk = this.strict && (this.shape.stir > 0.055 || this.shape.swell > 1.4)
+    if (!talk && L.open >= 4) return this.finish({ kind: 'missing', spot: v.slipped })
+    if (elapsed < 0.46) return
     if (talk) this.drop(); else this.finish({ kind: 'unclear' })
   }
 
@@ -617,5 +650,21 @@ export class Decomposer {
       }
     }
     return { score: inside / all, doubt: asked - least, slipped, stray, unheard, faint }
+  }
+
+  /** The same question for one or two strings, asked for as [{midi, string, fret}]. `before`: what was ringing already, which may go on. */
+  present(spots, window, before) {
+    const heard = this.explain(window, true), top = Math.max(maxOf(heard.notes), 1e-6), mine = spots.map(s => s.midi), at = m => (heard.notes[m - LOW] ?? 0) / top, old = []
+    before.forEach((v, i) => { const m = i + LOW; if (v > 0.12 * top && !mine.includes(m)) old.push(m) })
+    const left = (...notes) => this.rest(heard, [...new Set([...old, ...notes])]), all = left(...mine), without = s => mine.filter(m => m !== s.midi)
+    // An octave, or an octave and a fifth, melts into the thick string's own overtones: then it is enough that the thick string is right.
+    if (spots.length > 1 && [12, 19, 24].includes(mine[1] - mine[0])) { const need = left(mine[1]) / Math.max(all, 1e-6), more = Math.min(...[1, 2, -1, -2].map(d => at(mine[0]) - at(mine[0] + d))); return { both: need > 1.06 && more > 0.1, plain: false, slipped: null } }
+    let gain = Infinity, slipped = null
+    for (const s of spots) for (const m of s.string ? [0, 1, 2, 3, 4].map(f => OPEN[s.string] + f) : [-2, -1, 1, 2].map(d => s.midi + d)) if (m !== s.midi && m >= LOW) {
+      const d = left(m, ...without(s)) - all
+      if (d < gain) { gain = d; slipped = d < -0.03 && s.fret > 0 && m === OPEN[s.string] ? s : null }
+    }
+    const need = Math.min(...spots.map(s => left(...without(s)))) / Math.max(all, 1e-6), soft = Math.min(...mine.map(at))
+    return { both: gain > 0.012 && need > 1.03 && soft > 0.1, plain: gain > 0.06 && need > 1.25 && soft > 0.25, slipped }
   }
 }

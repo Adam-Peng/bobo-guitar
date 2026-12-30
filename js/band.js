@@ -37,22 +37,23 @@ export function tonesOf(name) {
 }
 /** [{start, length, name}] in beats, for a whole song */
 export function harmony(song) {
-  const { meter, pickup } = song, out = []
-  if (!PARTS[song.id]) {          // the chords the child strums; the same one again is no change
+  song = song.base ?? song          // all four levels go with the same chords
+  const { meter, pickup } = song, out = [], given = song.parts ?? PARTS[song.id]
+  if (!given) {          // the chords the child strums; the same one again is no change
     for (const b of song.chart.playable) { const name = b.cue.chord.label, last = out[out.length - 1]; if (last?.name === name) last.length = b.start + b.length - last.start; else out.push({ start: b.start, length: b.length, name }) }
     return out
   }
-  PARTS[song.id][1].split('|').forEach((bar, i) => {
+  given[1].split('|').forEach((bar, i) => {
     const list = bar.trim().split(/\s+/).map(w => w.split(':')); let t = pickup % meter + i * meter
     for (const [name, len] of list) { const length = len ? Number(len) : meter / list.length; out.push({ start: t, length, name }); t += length }
   })
   return out
 }
-export const styleOf = song => PARTS[song.id]?.[0] ?? STYLE[song.id] ?? 'pop'
+export const styleOf = song => { song = song.base ?? song; return (song.parts ?? PARTS[song.id])?.[0] ?? STYLE[song.id] ?? 'pop' }
 
 /** Everything the band plays, [{at, kind, midi, gain, len}] in beats; the song begins at 0 and the drummer some bars before. */
 export function arrange(song, { spb, lead = 0 }) {
-  const { meter, pickup, chart } = song, style = styleOf(song), first = pickup % meter, bar = meter * spb, rnd = random([...song.id].reduce((n, c) => n * 31 + c.charCodeAt(0) | 0, 7)), out = []
+  const { meter, pickup, chart } = song, style = styleOf(song), first = pickup % meter, bar = meter * spb, rnd = random([...(song.base ?? song).id].reduce((n, c) => n * 31 + c.charCodeAt(0) | 0, 7)), out = []
   // At least four seconds before the first note, in whole bars: the first with drums only.
   let intro = 2; while (intro * bar - first * spb < 4.2) intro++
   if ((intro - 1) * bar - first * spb > 5.5) intro--
@@ -118,7 +119,7 @@ export function arrange(song, { spb, lead = 0 }) {
     else if (style === 'drive') chordOn([0, 0.75, 1.5, 2.5, 3], 0.65, 0.5)
     else { chordOn([0], 0.8, 1.3); chordOn([1.5, 2.5], 0.6, 0.5) }
   }
-  if (lead) for (const n of song.tune ?? chart.playable.map(b => ({ start: b.start, length: b.length, midi: b.cue.spot.midi }))) { let m = n.midi; while (m < 67) m += 12; put(n.start, 'bell', lead, m, n.length) }
+  if (lead) for (const n of song.melody ?? song.tune ?? chart.playable.map(b => ({ start: b.start, length: b.length, midi: b.cue.spot.midi }))) { let m = n.midi; while (m < 67) m += 12; put(n.start, 'bell', lead, m, n.length) }
   return { events: out.sort((a, b) => a.at - b.at), begin, end: end + 0.5 }
 }
 

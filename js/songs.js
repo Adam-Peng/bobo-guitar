@@ -57,7 +57,7 @@ export const SONGS = [
         { id: "starC", title: ["小星星（和弦）", "Twinkle, chords"], from: ["传统儿歌", "Traditional"], picture: "star", level: 5, bpm: 84,
       text: "(g):2 (g):2 | (c):2 (g):2 | (c):2 (g):2 | (d):2 (g):2 | (g):2 (c):2 | (g):2 (d):2 | (g):2 (c):2 | (g):2 (d):2 | (g):2 (g):2 | (c):2 (g):2 | (c):2 (g):2 | (d):2 (g):2",
              tune: "G4 G4 D5 D5 | E5 E5 D5:2 | C5 C5 B4 B4 | A4 A4 G4:2 | D5 D5 C5 C5 | B4 B4 A4:2 | D5 D5 C5 C5 | B4 B4 A4:2 | G4 G4 D5 D5 | E5 E5 D5:2 | C5 C5 B4 B4 | A4 A4 G4:2" },
-  ...MORE,
+  ...MORE.map(s => ({ ...s, pop: true })),
 ].map(s => ({ meter: 4, pickup: 0, ...s, usesChords: s.text.includes('('), chart: new Chart(s.text), tune: s.tune ? tuneOf(s.tune) : null }))
 
 export const findSong = id => SONGS.find(s => s.id === id)

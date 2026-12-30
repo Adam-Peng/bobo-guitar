@@ -140,13 +140,13 @@ function meet(cue, done, resume, free, leave, onProgress) {
 }
 
 /** Stars, one after the other, and what to do now. The best next step is the big coral button; every other choice is quieter. */
-export function results({ title, stars, first = null, count = null, tricky, outOfTune, again, next = null, home, drill = null, beat = null, whole = null, tune = null }) {
+export function results({ title, stars, first = null, count = null, tricky, outOfTune, again, next = null, home, drill = null, beat = null, up = null, whole = null, tune = null }) {
   const clock = timers(), friend = bobo(104, 'happy'), shine = sparkle(260), words = h('h2', tr(PRAISE[Math.max(0, Math.min(2, stars - 1))]))
   const row = h('div.big', h('div.who', friend, shine), [0, 1, 2].map(i => h('span.star' + (i < stars ? '' : '.off') + (i === 1 ? '.mid' : ''), { style: { '--i': i } }, icon('star'))))
-  const wish = [whole && [tr('整首再来', 'The whole song'), whole, 'play'], next && [tr('下一课', 'Next lesson'), next, 'next'], beat && [beat.text, beat.act, beat.ic ?? 'metronome'], drill && [tr('练难的那段', 'The hard bit'), drill, 'target'], again && [tr('再来一次', 'Again'), again, 'again']].filter(Boolean)
+  const wish = [whole && [tr('整首再来', 'The whole song'), whole, 'play'], next && [tr('下一课', 'Next lesson'), next, 'next'], beat && [beat.text, beat.act, beat.ic ?? 'metronome'], up && [up.text, up.act, 'up'], drill && [tr('练难的那段', 'The hard bit'), drill, 'target'], again && [tr('再来一次', 'Again'), again, 'again']].filter(Boolean)
   // With less than three stars the hard bit comes first, unless a new lesson is waiting anyway.
   if (!next && stars < 3) { const i = wish.findIndex(w => w[1] === drill); if (i > 0) wish.unshift(...wish.splice(i, 1)) }
-  const quiet = { target: [INK.sun, INK.text], again: [INK.sky, '#fff'], next: [INK.sky, '#fff'], metronome: [INK.leaf, '#fff'] }
+  const quiet = { target: [INK.sun, INK.text], again: [INK.sky, '#fff'], next: [INK.sky, '#fff'], metronome: [INK.leaf, '#fff'], up: ['#7A5BD0', '#fff'] }
   const buttons = wish.slice(0, 3).map(([text, act, ic], i) => button(text, act, { ic, pluck: i + 1, rest: 1.2, ...(i ? { color: quiet[ic][0], ink: quiet[ic][1], size: 16, pad: 17 } : { size: 20, pad: 24 }) }))
   const el = h('div.results', confetti(), h('div.card.panel.ending', row, h('div.words', words,
     count ? h('div.tally', { label: tr(`一次就弹对 ${first} / ${count} 个音`, `${first} of ${count} right first time`) }, h('i', h('b', { style: { width: 100 * first / count + '%' } })), h('span', icon('check', { color: '#14805F' }), `${first} / ${count}`)) : null,

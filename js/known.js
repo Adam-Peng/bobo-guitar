@@ -9,4 +9,4 @@ export function known() {
   return have
 }
 /** The notes and chords of a song that were never met */
-export const unmet = (song, have = known()) => [...new Set(song.chart.playable.map(b => b.cue.spot?.midi ?? b.cue.chord.id))].filter(k => !have.has(k))
+export const unmet = (song, have = known()) => [...new Set(song.chart.playable.flatMap(b => b.cue.spot || b.cue.pair ? b.cue.spots.map(s => s.midi) : b.cue.chord.id))].filter(k => !have.has(k))

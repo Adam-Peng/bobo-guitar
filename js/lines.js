@@ -13,6 +13,10 @@ export function describe(cue) {
     return s.fret === 0 ? tr(`弹第 ${s.string} 弦，不用按`, `Play string ${s.string}, no fingers`)
       : tr(`${fingerName(s.finger)}按第 ${s.string} 弦第 ${s.fret} 品`, `${capital(fingerName(s.finger))} on string ${s.string}, fret ${s.fret}`)
   }
+  if (cue.pair) {
+    const say = s => s.fret === 0 ? tr(`第 ${s.string} 弦空弦`, `open string ${s.string}`) : tr(`${fingerName(s.finger)}按第 ${s.string} 弦 ${s.fret} 品`, `${fingerName(s.finger)} on string ${s.string}`)
+    return tr(`一起拨：${cue.spots.map(say).join('，')}`, `Together: ${cue.spots.map(say).join(' + ')}`)
+  }
   if (cue.chord) {
     const c = cue.chord, top = Math.max(...c.spots.map(s => s.string))
     return c.fretted.length ? tr(`${c.label} 和弦：按好，再扫 1 到 ${top} 弦`, `${c.label} chord: press, then strum strings 1 to ${top}`)

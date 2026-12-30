@@ -170,7 +170,7 @@ export class Neck {
     for (let s = 1; s <= 6; s++) {
       const used = cue?.spots.some(q => q.string === s), y = l.y(s)
       oval(c, x - d / 2, y - d / 2, d, d, used ? INK.sun : alpha(INK.bone, cue ? 0.42 : 1))
-      write(c, cue?.chord && !used ? '✕' : String(s), x, y, d * 0.56, alpha(INK.text, used || !cue ? 1 : 0.55))
+      write(c, cue?.chord && !cue.pair && !used ? '✕' : String(s), x, y, d * 0.56, alpha(INK.text, used || !cue ? 1 : 0.55))
     }
   }
   drawHeat(c, l) {
@@ -211,6 +211,7 @@ export class Neck {
   drawPluck(c, l, age) {
     const strings = this.target.spots.map(s => s.string)
     if (!strings.length) return
+    if (this.target.pair) return this.drawPinch(c, l, age)
     const hi = Math.max(...strings), lo = Math.min(...strings), single = hi === lo, u = view.u
     const a = l.y(hi), b = l.y(lo), dir = l.thinOnTop ? -1 : 1, d = l.gap * (single ? 1.15 : 1.4), x = l.pluckX
     if (!single) line(c, [[x, a - dir * d * 0.2], [x, b + dir * d * 0.5]], 'rgba(255,255,255,.35)', d * 0.5)
@@ -221,12 +222,24 @@ export class Neck {
       pick(c, x - d / 2, y - d / 2, d, d); c.fillStyle = grad(c, 0, y - d / 2, 0, y + d / 2, '#FF9A5C', INK.coral); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2 * u; c.stroke()
     } else {
       // Thumb for the three thick strings, then index, middle and ring: the usual classical share-out.
-      const text = lo >= 4 ? tr('拇指', 'thumb') : [tr('无名', 'ring'), tr('中指', 'mid'), tr('食指', 'index')][lo - 1], size = 11 * u
-      c.font = `900 ${size}px sans-serif`
-      const w = c.measureText(text).width + 16 * u, t = size + 11 * u
-      box(c, x - w / 2 + 1, y - t / 2 + 2.5 * u, w, t, t, 'rgba(0,0,0,.3)'); box(c, x - w / 2, y - t / 2, w, t, t, skin()[0])
-      c.beginPath(); rr(c, x - w / 2, y - t / 2, w, t, t); c.strokeStyle = skin()[1]; c.lineWidth = 2; c.stroke()
-      write(c, text, x, y, size, skin()[0] === '#8F5E3F' ? '#fff' : INK.text)
+      this.fingertip(c, x, y, lo >= 4 ? 0 : 4 - lo)
     }
+  }
+  /** The plucking finger by its name: 0 thumb, 1 index, 2 middle, 3 ring. */
+  fingertip(c, x, y, f) {
+    const u = view.u, text = [tr('拇指', 'thumb'), tr('食指', 'index'), tr('中指', 'mid'), tr('无名', 'ring')][f], size = 11 * u
+    c.font = `900 ${size}px sans-serif`
+    const w = c.measureText(text).width + 16 * u, t = size + 11 * u
+    box(c, x - w / 2 + 1, y - t / 2 + 2.5 * u, w, t, t, 'rgba(0,0,0,.3)'); box(c, x - w / 2, y - t / 2, w, t, t, skin()[0])
+    c.beginPath(); rr(c, x - w / 2, y - t / 2, w, t, t); c.strokeStyle = skin()[1]; c.lineWidth = 2; c.stroke()
+    write(c, text, x, y, size, skin()[0] === '#8F5E3F' ? '#fff' : INK.text)
+  }
+  /** Two strings at once: the thumb pushes the thick one away while a finger pulls the thin one, toward each other. */
+  drawPinch(c, l, age) {
+    const [low, high] = this.target.spots, u = view.u, a = l.y(low.string), b = l.y(high.string), way = Math.sign(b - a), x = l.pluckX
+    const q = Math.max(0, age - 0.25) / 0.55, k = calm() ? 0 : (1 - Math.cos(Math.PI * q)) / 2, far = l.gap * (0.55 - 0.45 * k), f = high.string >= 4 ? 1 : 4 - high.string
+    line(c, [[x, a], [x, b]], 'rgba(255,255,255,.5)', 5 * u)
+    for (const y of [a, b]) oval(c, x - 5 * u, y - 5 * u, 10 * u, 10 * u, '#fff')
+    this.fingertip(c, x, a - way * far, 0); this.fingertip(c, x, b + way * far, f)
   }
 }

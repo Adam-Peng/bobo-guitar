@@ -16,7 +16,7 @@ export class PlaySession {
     this.index = 0; this.marks = new Map(); this.streak = 0; this.misses = 0; this.hint = null; this.finished = false; this.running = false
     this.cheers = 0; this.lastSpots = []; this.plucked = -100; this.countIn = null; this.demoing = false; this.idle = false
     this.muffled = 0; this.tricky = new Map(); this.tuning = []; this.scroll = -1; this.scrolledAt = null
-    this.timers = new Set(); this.open = []
+    this.timers = new Set(); this.open = []; this.many = this.beats.some(b => b.cue.pair)          // more than one voice: many strings ring at once
     // Everything a session has planned stops with it.
     this.after = (sec, f) => { const cancel = after(sec, () => { this.timers.delete(cancel); f() }); this.timers.add(cancel); return cancel }
     this.onChange = this.onFinish = null
@@ -216,7 +216,7 @@ export class PlaySession {
 
   // Asking and judging
 
-  expectation(cue) { return this.store.touchPlay ? null : cue.spot ? { note: cue.spot.midi } : cue.chord ? { chord: cue.chord } : null }
+  expectation(cue) { return this.store.touchPlay ? null : cue.spot ? { note: cue.spot.midi, many: this.many } : cue.chord ? { chord: cue.chord, many: this.many } : null }
 
   ask() {
     const b = this.current
@@ -302,7 +302,7 @@ export class PlaySession {
     if (this.hub.now() - this.lastBeatAt <= 0.3) return
     this.misses++
     const want = b.cue.spot
-    if (!want) return
+    if (!want) { if (b.cue.pair) { this.muffled = 1; this.unclear(b); this.helpIfStuck() } return }
     // Where on the neck that sound most likely came from.
     const same = midi - OPEN[want.string], got = same >= 0 && same <= 4 ? spot(want.string, same) : firstPosition(midi)
     if (got) this.sound([got])
@@ -317,6 +317,7 @@ export class PlaySession {
   unclear(b) {
     if (this.hub.now() - this.lastBeatAt <= 0.4 || ++this.muffled < 2) return
     this.muffled = 0
+    if (b.cue.pair) return this.show(tr(`第 ${b.cue.spots[0].string} 弦和第 ${b.cue.spots[1].string} 弦要同一下拨响！`, `Strings ${b.cue.spots[0].string} and ${b.cue.spots[1].string}, both at the same moment!`))
     this.show(b.cue.spot?.fret > 0 ? tr('声音有点闷。指尖竖起来，贴近品丝按紧。', 'A bit muffled. Stand your fingertip up, close to the fret.') : tr('我没听清，再弹一次好吗？', "I didn't catch that. One more time?"))
   }
   helpIfStuck() { if (this.misses === 3) this.demo() }
@@ -379,10 +380,10 @@ export class PlaySession {
   /** Playing by touching the neck on screen, for trying the app without a guitar. */
   touch(s) {
     if (!this.running || !this.store.touchPlay || this.demoing || this.paused || this.listening) return
-    const at = this.hub.now() + this.hub.delay, t = (this.hub.now() - this.clockStart) / this.secondsPerBeat, fits = b => !b.cue.spot || b.cue.spot.midi === s.midi
+    const at = this.hub.now() + this.hub.delay, t = (this.hub.now() - this.clockStart) / this.secondsPerBeat, fits = b => b.cue.pair ? b.cue.spots.some(x => x.midi === s.midi) : !b.cue.spot || b.cue.spot.midi === s.midi
     // In time, the nearest note of that pitch is meant, even if the road has just moved on.
     const b = this.patient ? this.current : this.beats.filter(b => fits(b) && !this.isHit(b)).sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t))[0]
-    this.hub.play(b && !b.cue.spot ? b.cue : { spot: s, spots: [s] })
+    this.hub.play(b && !b.cue.spot && fits(b) ? b.cue : { spot: s, spots: [s] })
     if (this.halting && b && t < b.start - this.early(this.index) / this.secondsPerBeat) return          // much too early, as the ear would find
     if (b) this.heard(fits(b) ? { kind: 'right', cents: 0 } : { kind: 'wrong', midi: s.midi }, at, b.id)
   }
@@ -416,7 +417,8 @@ export class PlaySession {
 
   robotPlays(b, slip) {
     const r = this.hub.robot, s = b.cue.spot
-    if (s) r.pluck(slip ? s.midi + (s.fret === 0 ? 1 : -1) : s.midi, s.string); else r.strum(b.cue.spots.map(x => x.midi))
+    if (b.cue.pair) for (const x of b.cue.spots) r.pluck(slip && x === b.cue.spots[1] ? x.midi + 1 : x.midi, x.string)
+    else if (s) r.pluck(slip ? s.midi + (s.fret === 0 ? 1 : -1) : s.midi, s.string); else r.strum(b.cue.spots.map(x => x.midi))
   }
   robot(sec = 0) {
     const r = this.hub.robot, b = this.current
